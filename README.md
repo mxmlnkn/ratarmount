@@ -664,6 +664,7 @@ This is useful when building the executable from a source tarball without extrac
 After installation, the intermediary build files residing in the overlay folder can be safely removed.
 
 If it is desired to apply the modifications to the original archive, then the `--commit-overlay` can be prepended to the original ratarmount call.
+Currently, only modifications to a single TAR can be committed.
 
 Here is an example for applying modifications to a writable mount and then committing those modifications back to the archive:
 
