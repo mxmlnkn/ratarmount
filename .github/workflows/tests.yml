@@ -159,8 +159,8 @@ jobs:
       run: |
         # It seems like this is necessary because the cached apt install actions does not work.
         # Maybe because of post-install actions not being run?
-        sudo apt-get -y update
-        sudo apt-get -y install libfuse2 fuse3
+        packages='libfuse2 fuse3'
+        sudo apt-get -y install $packages || ( sudo apt-get -y update && sudo apt-get -y install $packages )
 
     - name: Test ratarmountcore Installation From Tarball
       working-directory: core

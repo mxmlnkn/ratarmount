@@ -3,7 +3,7 @@
 user='pqvfumqbqp'
 password='ioweb123GUIweb'
 
-apt-get install samba
+sudo apt-get -y install samba || ( sudo apt-get -y update; sudo apt-get -y install samba )
 cat <<EOF | sudo tee /etc/samba/smb.conf
 [global]
 usershare allow guests = no
