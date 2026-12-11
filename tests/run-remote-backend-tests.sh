@@ -44,6 +44,12 @@ checkFileInTARForeground()
 
     $RATARMOUNT_CMD -c -f "$archive" "$mountFolder" >ratarmount.stdout.log 2>ratarmount.stderr.log &
     waitForMountpoint "$mountFolder" || returnError 'Waiting for mountpoint timed out!'
+
+    # /opt/hostedtoolcache/Python/3.9.25/x64/lib/python3.9/site-packages/asyncssh/crypto/dsa.py:38:
+    # CryptographyDeprecationWarning: DSA is deprecated and support will be removed in a future release.
+    # Use a more modern signature algorithm.
+    sed '/CryptographyDeprecationWarning/d' ratarmount.stderr.log.tmp > ratarmount.stderr.log
+
     # Beware with matching because the randomly-generated temporary file name did already
     # lead to a false positive for: /tmp/tmp.lq1FWaRnWe, which contains "WaRn"!
     # Extract only the matching lines first, so that optional expected warnings can be filtered
