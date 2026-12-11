@@ -58,12 +58,12 @@ runs:
         echo "/etc/fuse.conf:"; cat /etc/fuse.conf || true
 
     - name: Set up Python ${{ inputs.python-version }}
-      uses: actions/setup-python@v6
+      uses: actions/setup-python@v7
       with:
         python-version: ${{ inputs.python-version }}
 
     - name: Set up uv
-      uses: astral-sh/setup-uv@v10.3.0
+      uses: astral-sh/setup-uv@v10.4.2
       with:
         enable-cache: true
 
@@ -95,7 +95,7 @@ runs:
 
     - name: Install Dependencies (Linux)
       if: ${{ startsWith(inputs.os, 'ubuntu') && inputs.linux-packages != '' }}
-      uses: awalsh128/cache-apt-pkgs-action@v1.6.0
+      uses: awalsh128/cache-apt-pkgs-action@v2
       with:
         packages: ${{ inputs.linux-packages }}
 
@@ -115,7 +115,7 @@ runs:
 
     - name: Cache Homebrew Downloads
       if: ${{ startsWith(inputs.os, 'macos') && inputs.macos-packages != '' }}
-      uses: actions/cache@v5
+      uses: actions/cache@v6
       with:
         path: ~/Library/Caches/Homebrew
         key: ${{ env.BREW_CACHE_KEY }}
