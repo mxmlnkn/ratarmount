@@ -72,25 +72,22 @@ def _parse_ar_archive(fileObject: IO[bytes]) -> list[tarfile.TarInfo]:
     POSIX_SYMBOL_TABLE_NAME = b'/'
     GNU_INDEX_NAME = b'//'
     BSD_LONG_NAME_PREFIX = b'#1/'
-    # For thin archives, it simply is bytes because for some reason thin archives use byte indexes while
-    # normal archives index by file name entry.
-    long_names: Optional[Union[bytes, list[bytes]]] = None
+    long_names: Optional[bytes] = None
+    # GNU ar terminates each name in the long name table with "/\n" while COFF archives use a null byte.
+    LONG_NAME_END_REGEX = re.compile(rb'/\n|\x00|\Z')
 
     # It could be argued that the special 'debian-binary' text file could be ignored because it should be
     # interpreted as some kind of magic bytes, but I am not fully convinced of that. Simply also display
     # that file and no special consideration for "DEB-support" is required.
 
     def get_long_file_name(name: bytes):
+        # The number after the slash is a byte offset into the long name table, not an entry number.
         if long_names and name.startswith(b'/') and name[1:].isdigit():
-            index = int(name[1:])
-            if index >= 0 and index < len(long_names):
-                if not is_thin:
-                    return long_names[index]
-
-                if isinstance(long_names, bytes):  # Should always be the case for is_thin.
-                    end = long_names.find(b'/\n', index)
-                    if end >= index:
-                        return long_names[index:end]
+            offset_in_table = int(name[1:])
+            if offset_in_table < len(long_names):
+                end = LONG_NAME_END_REGEX.search(long_names, offset_in_table)
+                if end:
+                    return long_names[offset_in_table : end.start()]
         return name
 
     while header_data := fileObject.read(HEADER_SIZE):
@@ -138,17 +135,10 @@ def _parse_ar_archive(fileObject: IO[bytes]) -> list[tarfile.TarInfo]:
             continue
 
         if name == GNU_INDEX_NAME:
-            if is_thin:
-                long_names = fileObject.read(size)
-            else:
-                long_names = fileObject.read(size).split(b'/\n')
-
-                # GNU ar pads the table internally to an even size.
-                if size % 2 == 0:
-                    if long_names and long_names[-1] in (b'\x60', b'\x0a'):
-                        long_names.pop()
-                else:
-                    fileObject.seek(size % 2, io.SEEK_CUR)  # Skip padding
+            long_names = fileObject.read(size)
+            # GNU ar already includes the padding in the size but other writers may not.
+            if not is_thin:
+                fileObject.seek(size % 2, io.SEEK_CUR)  # Skip padding
 
             # Retroactively apply the index if it is not the very first entry in the archive.
             for file in files:

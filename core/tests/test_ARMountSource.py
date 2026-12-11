@@ -4,6 +4,7 @@
 # pylint: disable=wrong-import-position
 
 import hashlib
+import io
 import os
 import stat
 import sys
@@ -123,3 +124,29 @@ def test_ar_archives(archive):
                         assert file.read() == content
                     else:
                         assert hashlib.md5(file.read()).hexdigest() == content
+
+
+def _ar_header(name: bytes, size: int) -> bytes:
+    fields = (name, b'0', b'0', b'0', b'644', str(size).encode())
+    return b''.join(field.ljust(width) for field, width in zip(fields, (16, 12, 6, 6, 8, 10))) + b'`\n'
+
+
+@pytest.mark.parametrize("terminator", [b'/\n', b'\0'], ids=['gnu', 'coff'])
+def test_multiple_long_names(terminator):
+    names = [b'first_long_object_name.o', b'second_long_object_name.o', b'third_long_object_name.o']
+    table = b''
+    offsets = []
+    for name in names:
+        offsets.append(len(table))
+        table += name + terminator
+
+    archive = b'!<arch>\n' + _ar_header(b'//', len(table)) + table + b'\n' * (len(table) % 2)
+    for i, offset in enumerate(offsets):
+        archive += _ar_header(b'/%d' % offset, 2) + b'%d\n' % i
+
+    with ARMountSource(io.BytesIO(archive)) as mountSource:
+        for i, name in enumerate(names):
+            fileInfo = mountSource.lookup('/' + name.decode())
+            assert fileInfo, name
+            with mountSource.open(fileInfo) as file:
+                assert file.read() == b'%d\n' % i
