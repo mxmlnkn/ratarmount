@@ -52,6 +52,17 @@ class TestStenciledFile:
             assert file.read() == b""
 
     @staticmethod
+    def test_negative_stencil_values_raise():
+        with pytest.raises(ValueError, match='non-negative'):
+            RawStenciledFile([(tmpFile, -1, 1)])
+        with pytest.raises(ValueError, match='non-negative'):
+            RawStenciledFile([(tmpFile, 0, -1)])
+        with pytest.raises(ValueError, match='non-negative'):
+            StenciledFile([(tmpFile, -1, 1)])
+        with pytest.raises(ValueError, match='non-negative'):
+            StenciledFile([(tmpFile, 0, -1)])
+
+    @staticmethod
     def test_find_stencil():
         stenciledFile = RawStenciledFile(
             [(tmpFile, *stencil) for stencil in [(1, 2), (2, 2), (0, 2), (4, 4), (1, 8), (0, 1)]]
