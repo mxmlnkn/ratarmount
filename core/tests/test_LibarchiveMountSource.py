@@ -15,6 +15,7 @@ from helpers import copy_test_file, find_test_file
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
+import ratarmountcore.mountsource.formats.libarchive as libarchive_backend
 from ratarmountcore.mountsource.formats.libarchive import IterableArchive, LibarchiveMountSource
 
 
@@ -223,6 +224,22 @@ class TestLibarchiveMountSource:
                 with pytest.raises(ValueError, match='Invalid whence'):
                     file.seek(0, 42)
                 assert file.tell() == 0
+
+    @staticmethod
+    def test_negative_read_data_stops_unknown_size_scan(monkeypatch):
+        readCalls = 0
+
+        def read_data(*_args):
+            nonlocal readCalls
+            readCalls += 1
+            if readCalls > 5:
+                raise AssertionError("The unknown-size scan did not stop on a negative read.")
+            return -20
+
+        monkeypatch.setattr(libarchive_backend.laffi, 'read_data', read_data)
+        with copy_test_file('simple.gz') as path, LibarchiveMountSource(path):
+            pass
+        assert 1 <= readCalls <= 2
 
     @staticmethod
     def test_hardlink_is_not_exposed_as_symlink(tmp_path):

@@ -129,7 +129,16 @@ class ArchiveEntry:
         else:
             buffer = ctypes.create_string_buffer(1024 * 1024)
             size = 0
-            while readSize := laffi.read_data(self._archive, buffer, len(buffer)):
+            while True:
+                readSize = laffi.read_data(self._archive, buffer, len(buffer))
+                if readSize <= 0:
+                    if readSize < 0:
+                        logger.warning(
+                            "Stopping size scan for entry %s because libarchive returned %s.",
+                            self.entry_index,
+                            readSize,
+                        )
+                    break
                 size += readSize
 
         mode = self.mode() & 0o777
