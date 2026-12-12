@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 from ratarmountcore.StenciledFile import (
     JoinedFile,
     JoinedFileFromFactory,
+    RawJoinedFileFromFactory,
     RawStenciledFile,
     StenciledFile,
     ZeroFile,
@@ -349,3 +350,28 @@ class TestZeroFile:
 
         file.close()
         assert file.closed
+
+
+def test_raw_read_negative_size_and_closed_file():
+    file = RawStenciledFile([(tmpFile, 0, 3)])
+    assert file.read(-2) == b"123"
+    file.close()
+    with pytest.raises(ValueError, match='closed file'):
+        file.read(1)
+
+
+def test_invalid_whence_is_rejected():
+    stenciledFile = RawStenciledFile([(tmpFile, 0, 3)])
+    with pytest.raises(ValueError, match='Invalid whence'):
+        stenciledFile.seek(0, 42)
+    stenciledFile.close()
+
+    factoryFile = RawJoinedFileFromFactory([lambda: io.BytesIO(b"123")])
+    with pytest.raises(ValueError, match='Invalid whence'):
+        factoryFile.seek(0, 42)
+    factoryFile.close()
+
+    zeroFile = ZeroFile(3)
+    with pytest.raises(ValueError, match='Invalid whence'):
+        zeroFile.seek(0, 42)
+    zeroFile.close()

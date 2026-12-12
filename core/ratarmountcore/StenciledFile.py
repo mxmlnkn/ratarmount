@@ -140,7 +140,9 @@ class RawStenciledFile(FixedRawIOBase):
 
     @overrides(io.RawIOBase)
     def read(self, size: int = -1) -> bytes:
-        if size == -1:
+        if self.closed:  # pylint: disable=using-constant-test
+            raise ValueError("I/O operation on closed file.")
+        if size < 0:
             size = self.cumsizes[-1] - self.offset
         elif size == 0:
             return b''
@@ -163,6 +165,8 @@ class RawStenciledFile(FixedRawIOBase):
             self.offset = self.cumsizes[-1] + offset
         elif whence == io.SEEK_SET:
             self.offset = offset
+        else:
+            raise ValueError(f"Invalid whence: {whence}")
 
         if self.offset < 0:
             raise ValueError("Trying to seek before the start of the file!")
@@ -261,8 +265,9 @@ class RawJoinedFileFromFactory(io.RawIOBase):
 
     @overrides(io.RawIOBase)
     def read(self, size: int = -1) -> bytes:
-        # See StenciledFile.read
-        if size == -1:
+        if self.closed:  # pylint: disable=using-constant-test
+            raise ValueError("I/O operation on closed file.")
+        if size < 0:
             size = self.cumsizes[-1] - self.offset
 
         # This loop works in a kind of leapfrog fashion. On each even loop iteration it seeks to the next stencil
@@ -302,6 +307,8 @@ class RawJoinedFileFromFactory(io.RawIOBase):
             self.offset = self.cumsizes[-1] + offset
         elif whence == io.SEEK_SET:
             self.offset = offset
+        else:
+            raise ValueError(f"Invalid whence: {whence}")
 
         # Same behavior for seeking before the file begin and after the file end as io.BytesIO.
         self.offset = max(self.offset, 0)
@@ -386,6 +393,8 @@ class LambdaReaderFile(io.RawIOBase):
 
     @overrides(io.RawIOBase)
     def read(self, size: int = -1) -> bytes:
+        if self.closed:  # pylint: disable=using-constant-test
+            raise ValueError("I/O operation on closed file.")
         result = self.rawRead(self.offset, min(self.size if size < 0 else size, max(0, self.size - self.offset)))
         self.offset += len(result)
         return result
@@ -398,6 +407,8 @@ class LambdaReaderFile(io.RawIOBase):
             self.offset = self.size + offset
         elif whence == io.SEEK_SET:
             self.offset = offset
+        else:
+            raise ValueError(f"Invalid whence: {whence}")
 
         if self.offset < 0:
             raise ValueError("Trying to seek before the start of the file!")
