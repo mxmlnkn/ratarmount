@@ -40,6 +40,10 @@ from ratarmountcore.utils import (
 )
 
 BLOCK_SIZE = 512
+# Bounds PAX headers during GNU incremental detection. Real PAX headers are tiny. A malicious size field
+# must not trigger an arbitrarily large read, and truncating the header could miss the size record and
+# desynchronize the offset scan, so oversized PAX headers abort the scan instead.
+_MAX_PAX_HEADER_SIZE = 16 * 1024 * 1024
 # Note that the number of decimal digits for UINT64_MAX is ceil[64*ln(2)/ln(10)] = 20.
 _PAX_HEADER_LENGTH_PREFIX_REGEX = re.compile(b"([0-9]{1,20}) ")
 _PAX_HEADER_SIZE_KEYWORD = re.compile(br" size=([0-9]{1,20})\n")
@@ -348,7 +352,10 @@ class _TarFileMetadataReader:
 
             pax_size = -1
             if type_flag in (b"x", b"g", b"X"):
-                pax_size = _TarFileMetadataReader._get_pax_size(fileObject.read(data_block_count * BLOCK_SIZE))
+                paxHeaderSize = data_block_count * BLOCK_SIZE
+                if paxHeaderSize > _MAX_PAX_HEADER_SIZE:
+                    raise ValueError(f"PAX header size {paxHeaderSize} exceeds limit {_MAX_PAX_HEADER_SIZE}!")
+                pax_size = _TarFileMetadataReader._get_pax_size(fileObject.read(paxHeaderSize))
 
             block_number += data_block_count
             fileObject.seek(block_number * BLOCK_SIZE)
