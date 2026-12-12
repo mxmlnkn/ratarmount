@@ -215,8 +215,8 @@ class ARMountSource(SQLiteIndexMountSource):
     def __init__(self, fileOrPath: Union[str, IO[bytes], Path], **options) -> None:
         if isinstance(fileOrPath, Path):
             fileOrPath = str(fileOrPath)
-        self.isFileObject = not isinstance(fileOrPath, str)
         self.fileObject = open(fileOrPath, 'rb') if isinstance(fileOrPath, str) else fileOrPath
+        self.isFileObject = not isinstance(fileOrPath, str)
 
         indexOptions = {
             'archiveFilePath': fileOrPath if isinstance(fileOrPath, str) else None,
@@ -269,6 +269,12 @@ class ARMountSource(SQLiteIndexMountSource):
         # fmt: on
 
         return fileInfo
+
+    @overrides(SQLiteIndexMountSource)
+    def close(self) -> None:
+        super().close()
+        if not getattr(self, 'isFileObject', True):
+            self.fileObject.close()
 
     def _open_stencil(self, offset: int, size: int, buffering: int) -> IO[bytes]:
         if buffering == 0:

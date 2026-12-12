@@ -239,3 +239,17 @@ def test_reject_huge_gnu_long_name_table_size():
     archive = b'!<arch>\n' + _ar_header(b'//', 9999999999)
     with pytest.raises(RatarmountError):
         _parse_ar_archive(_GuardedBytesIO(archive))
+
+
+def test_close_closes_archive_file():
+    mountSource = ARMountSource(find_test_file('ar-GNU.ar'))
+    assert not mountSource.fileObject.closed
+    mountSource.__exit__(None, None, None)
+    assert mountSource.fileObject.closed
+
+
+def test_close_does_not_close_caller_owned_file_object():
+    with open(find_test_file('ar-GNU.ar'), 'rb') as file:
+        mountSource = ARMountSource(file)
+        mountSource.__exit__(None, None, None)
+        assert not file.closed
