@@ -168,7 +168,18 @@ def _parse_ar_archive(fileObject: IO[bytes]) -> list[tarfile.TarInfo]:
             # > the string "#1/" followed by the ASCII length of the name is written in the name field.
             # > The file size (stored in the archive header) is incremented by the length of the name.
             # > The name is then written immediately following the archive header.
-            name_size = int(name[len(BSD_LONG_NAME_PREFIX) :])
+            try:
+                name_size = int(name[len(BSD_LONG_NAME_PREFIX) :])
+            except ValueError as exception:
+                raise RatarmountError(f"Invalid BSD long file name size in header name {name!r}!") from exception
+
+            remaining = archive_size - fileObject.tell()
+            if name_size < 0 or name_size > tar_info.size or name_size > remaining:
+                raise RatarmountError(
+                    f"BSD long file name size {name_size} is invalid for a member of size {tar_info.size} "
+                    f"with {remaining} bytes remaining in the archive!"
+                )
+
             name = fileObject.read(name_size)
             if len(name) != name_size:
                 raise RatarmountError(f"Read insufficient data for BSD long file name ({name_size}): {name!r}")

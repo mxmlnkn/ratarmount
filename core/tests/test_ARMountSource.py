@@ -229,6 +229,12 @@ def test_thin_long_name_table_padding_is_skipped():
     assert [file.linkname for file in files] == [b'a.o']
 
 
+def test_reject_huge_bsd_long_name_size():
+    archive = b'!<arch>\n' + _ar_header(b'#1/9999999999', 4) + b'abcd'
+    with pytest.raises(RatarmountError):
+        _parse_ar_archive(_GuardedBytesIO(archive))
+
+
 def test_reject_huge_gnu_long_name_table_size():
     archive = b'!<arch>\n' + _ar_header(b'//', 9999999999)
     with pytest.raises(RatarmountError):
