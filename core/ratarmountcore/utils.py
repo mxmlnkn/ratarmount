@@ -355,6 +355,12 @@ def remove_duplicates_stable(iterable: Iterable):
     return deduplicated
 
 
+# A nested .tar.gz counts as two recursion levels, one for the compression and one for the TAR, so the
+# compressed-100-times fixtures already require 198 levels. Keep the default finite so that deeper
+# compression bombs cannot build an unbounded chain of mount sources.
+DEFAULT_MAX_RECURSION_DEPTH = 200
+
+
 def determine_recursion_depth(recursive: bool = False, recursionDepth: Optional[int] = None, **_) -> int:
     """
     'recursionDepth' has higher precedence than 'recursive' if specified.
@@ -362,7 +368,9 @@ def determine_recursion_depth(recursive: bool = False, recursionDepth: Optional[
     Returns a real recursion depth. -1 or any negative has no special meaning, but it should effectively
     result in no recursion.
     """
-    return (sys.maxsize if recursive else 0) if recursionDepth is None else recursionDepth
+    if recursionDepth is not None:
+        return recursionDepth
+    return DEFAULT_MAX_RECURSION_DEPTH if recursive else 0
 
 
 def redact_url(text: str) -> str:

@@ -10,10 +10,12 @@ import pytest
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from ratarmountcore.utils import (
+    DEFAULT_MAX_RECURSION_DEPTH,
     HEX,
     LRUCache,
     Prefetcher,
     ceil_div,
+    determine_recursion_depth,
     format_number,
     is_latin_alpha,
     is_latin_digit,
@@ -39,6 +41,13 @@ def test_redact_url():
     assert redact_url("https://host#x=a@b") == "https://host"
     assert redact_url("https://host/archive.tar?X-Amz-Signature=SECRET") == "https://host/archive.tar"
     assert redact_url("https://user:pw@host/a?token=SECRET#fragment") == "https://***@host/a"
+
+
+def test_determine_recursion_depth_has_finite_default():
+    assert determine_recursion_depth(recursive=False) == 0
+    assert determine_recursion_depth(recursive=True) == DEFAULT_MAX_RECURSION_DEPTH
+    assert determine_recursion_depth(recursive=True, recursionDepth=7) == 7
+    assert determine_recursion_depth(recursive=False, recursionDepth=0) == 0
 
 
 def test_ceil_div():
