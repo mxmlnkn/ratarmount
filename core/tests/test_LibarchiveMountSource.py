@@ -203,6 +203,24 @@ class TestLibarchiveMountSource:
                 assert fileInfo
 
     @staticmethod
+    def test_empty_file(tmp_path):
+        path = tmp_path / 'empty.tar'
+        with tarfile.open(path, 'w') as tarFile:
+            tinfo = tarfile.TarInfo('empty')
+            tinfo.size = 0
+            tarFile.addfile(tinfo, io.BytesIO(b''))
+
+        with LibarchiveMountSource(str(path)) as mountSource:
+            fileInfo = mountSource.lookup('/empty')
+            assert fileInfo
+            assert fileInfo.size == 0
+            with mountSource.open(fileInfo) as file:
+                assert file.readable()
+                assert file.read() == b''
+                assert file.seek(0) == 0
+                assert file.read(1) == b''
+
+    @staticmethod
     def _create_file(tarArchive, name, contents):
         tinfo = tarfile.TarInfo(name)
         tinfo.size = len(contents)

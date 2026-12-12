@@ -399,6 +399,10 @@ class LibarchiveFile(io.RawIOBase):
     def _refill_buffer(self):
         bufferedSize = len(self._buffer) if self._buffer else 0
         if self._bufferOffset + bufferedSize >= self.fileSize:
+            # Empty files still need a buffer object so that read() returns b'' instead of raising and
+            # readable() reports True consistently.
+            if self._bufferIO is None:
+                self._bufferIO = io.BytesIO(b'')
             return
 
         self._bufferOffset += bufferedSize
