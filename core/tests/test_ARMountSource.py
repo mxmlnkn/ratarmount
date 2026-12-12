@@ -14,7 +14,7 @@ from helpers import find_test_file
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from ratarmountcore.mountsource.formats.ar import ARMountSource
+from ratarmountcore.mountsource.formats.ar import ARMountSource, _parse_ar_archive
 
 LLVM_19_AR_FILES = [
     ('/bar', b'foo\n'),
@@ -166,3 +166,44 @@ def test_multiple_long_names(terminator):
             assert fileInfo, name
             with mountSource.open(fileInfo) as file:
                 assert file.read() == b'%d\n' % i
+
+
+def test_parse_bsd_long_name():
+    name = b'hello'
+    contents = b'abcd'
+    archive = b'!<arch>\n' + _ar_header(b'#1/5', len(name) + len(contents)) + name + contents
+    files = _parse_ar_archive(io.BytesIO(archive))
+    assert len(files) == 1
+    assert files[0].name == name
+    assert files[0].size == len(contents)
+    assert files[0].offset_data == 8 + 60 + len(name)
+
+
+def _gnu_long_name_archive(names, contents) -> bytes:
+    table = b''
+    offsets = []
+    for name in names:
+        offsets.append(len(table))
+        table += name + b'/\n'
+
+    archive = b'!<arch>\n' + _ar_header(b'//', len(table)) + table
+    if len(table) % 2:
+        archive += b'\n'
+
+    for offset, _name, data in zip(offsets, names, contents):
+        archive += _ar_header(b'/' + str(offset).encode(), len(data)) + data
+        if len(data) % 2:
+            archive += b'\n'
+
+    return archive
+
+
+def test_parse_gnu_long_names_use_byte_offsets_into_table():
+    # Offsets into the table are not list indexes. With many short long-names, several offsets are
+    # small enough to be valid indexes into the split list, which would silently return wrong names.
+    names = [f'name{index:03d}.o'.encode() for index in range(30)]
+    contents = [f'contents of file {index}'.encode() for index in range(30)]
+    files = _parse_ar_archive(io.BytesIO(_gnu_long_name_archive(names, contents)))
+
+    assert [file.name for file in files] == names
+    assert [file.size for file in files] == [len(data) for data in contents]
