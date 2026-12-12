@@ -1,3 +1,4 @@
+import logging
 import types
 from collections.abc import Iterable
 from typing import IO, Any, Optional, Union
@@ -10,6 +11,8 @@ try:
     import ext4
 except ImportError:
     ext4 = None  # type: ignore
+
+logger = logging.getLogger(__name__)
 
 
 def is_ext4_image(fileObject) -> bool:
@@ -75,24 +78,31 @@ class EXT4MountSource(MountSource):
     def exists(self, path: str) -> bool:
         try:
             self.fileSystem.inode_at(path)
-        except FileNotFoundError:
+        except (FileNotFoundError, NotADirectoryError, KeyError, IndexError):
             return False
         return True
+
+    def _decode_name(self, name: bytes) -> str:
+        return name.decode(self.encoding, errors='surrogateescape')
 
     def _list(self, path: str, getValue) -> Optional[dict[str, Any]]:
         try:
             inode = self.fileSystem.inode_at(path)
-        except FileNotFoundError:
+        except (FileNotFoundError, NotADirectoryError, KeyError, IndexError):
             return None
 
         if not isinstance(inode, ext4.inode.Directory):
             return None
 
-        return {
-            entry.name.decode(self.encoding): getValue(self.fileSystem.inodes[entry.inode])
-            for entry, _ in inode.opendir()
-            if entry.name not in (b'.', b'..')
-        }
+        result = {}
+        for entry, _ in inode.opendir():
+            if entry.name in (b'.', b'..'):
+                continue
+            try:
+                result[self._decode_name(entry.name)] = getValue(self.fileSystem.inodes[entry.inode])
+            except (KeyError, IndexError, UnicodeDecodeError) as exception:
+                logger.warning("Skipping corrupt EXT4 directory entry %r: %s", entry.name, exception)
+        return result
 
     @overrides(MountSource)
     def list(self, path: str) -> Optional[Union[Iterable[str], dict[str, FileInfo]]]:
@@ -106,7 +116,7 @@ class EXT4MountSource(MountSource):
     def lookup(self, path: str, fileVersion: int = 0) -> Optional[FileInfo]:
         try:
             return self._convert_ext4_directory_entry_to_file_info(self.fileSystem.inode_at(path))
-        except FileNotFoundError:
+        except (FileNotFoundError, NotADirectoryError, KeyError, IndexError):
             pass
         return None
 
