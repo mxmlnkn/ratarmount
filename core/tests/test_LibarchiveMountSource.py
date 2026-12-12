@@ -221,6 +221,67 @@ class TestLibarchiveMountSource:
                 assert file.read(1) == b''
 
     @staticmethod
+    def test_hardlink_is_not_exposed_as_symlink(tmp_path):
+        path = tmp_path / 'hardlink.tar'
+        contents = b'target data\n'
+        with tarfile.open(path, 'w') as tarFile:
+            tinfo = tarfile.TarInfo('dir/target')
+            tinfo.size = len(contents)
+            tarFile.addfile(tinfo, io.BytesIO(contents))
+            tinfo = tarfile.TarInfo('dir/link')
+            tinfo.type = tarfile.LNKTYPE
+            tinfo.linkname = '../dir/target'
+            tarFile.addfile(tinfo)
+
+        with LibarchiveMountSource(str(path)) as mountSource:
+            targetInfo = mountSource.lookup('/dir/target')
+            assert targetInfo
+            with mountSource.open(targetInfo) as file:
+                assert file.read() == contents
+
+            linkInfo = mountSource.lookup('/dir/link')
+            assert linkInfo
+            assert stat.S_ISREG(linkInfo.mode)
+            assert not stat.S_ISLNK(linkInfo.mode)
+            assert linkInfo.linkname == '/dir/target'
+            # Hardlinks share their target's metadata so that stat and open agree on the size.
+            assert targetInfo.size == len(contents)
+            assert linkInfo.size == targetInfo.size
+            assert linkInfo.mtime == targetInfo.mtime
+            assert linkInfo.mode == targetInfo.mode
+            with mountSource.open(linkInfo) as file:
+                assert file.read() == contents
+
+            listing = mountSource.list('/dir')
+            assert listing
+            listedLink = listing['link']
+            listedTarget = listing['target']
+            assert listedLink.size == listedTarget.size == len(contents)
+            assert listedLink.mtime == listedTarget.mtime
+            assert listedLink.mode == listedTarget.mode
+
+            modes = mountSource.list_mode('/dir')
+            assert modes
+            assert stat.S_ISREG(modes['link'])
+            assert modes['link'] == listedTarget.mode
+
+    @staticmethod
+    def test_hardlink_cycle_does_not_loop(tmp_path):
+        path = tmp_path / 'hardlink-cycle.tar'
+        with tarfile.open(path, 'w') as tarFile:
+            tinfo = tarfile.TarInfo('link')
+            tinfo.type = tarfile.LNKTYPE
+            tinfo.linkname = 'link'
+            tarFile.addfile(tinfo)
+
+        with LibarchiveMountSource(str(path)) as mountSource:
+            linkInfo = mountSource.lookup('/link')
+            assert linkInfo
+            assert stat.S_ISREG(linkInfo.mode)
+            with mountSource.open(linkInfo) as file:
+                assert file.read() == b''
+
+    @staticmethod
     def _create_file(tarArchive, name, contents):
         tinfo = tarfile.TarInfo(name)
         tinfo.size = len(contents)

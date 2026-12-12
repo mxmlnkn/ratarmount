@@ -8,7 +8,7 @@ import logging
 import os
 import stat
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import IO, Any, Callable, Optional, Union, cast
 
@@ -46,6 +46,9 @@ except ImportError:
 
 
 logger = logging.getLogger(__name__)
+
+# Hardlinks in a TAR are normally not chained deeply, but a malicious archive could create a cycle.
+MAX_HARDLINK_DEPTH = 64
 
 
 class ArchiveEntry:
@@ -130,12 +133,18 @@ class ArchiveEntry:
                 size += readSize
 
         mode = self.mode() & 0o777
-        linkname = self.linkname()
-        if linkname:
+        linkname = ""
+        if self.is_symbolic_link():
+            linkname = self.linkname() or ""
             mode = mode | stat.S_IFLNK
         else:
-            linkname = ""
             mode = mode | (stat.S_IFDIR if self.is_directory() else stat.S_IFREG)
+            # libarchive reports hardlinks through the same accessor as symlinks, but as non-symlink entries.
+            # Store their normalized target path so that they can be resolved without symlink semantics,
+            # which would resolve relative to the entry's directory.
+            target = self.linkname()
+            if target:
+                linkname = SQLiteIndex.normpath(transform(target))
 
         if not path:
             path = self.path()
@@ -602,8 +611,46 @@ class LibarchiveMountSource(SQLiteIndexMountSource):
         # TODO check that all objects are really closed to avoid memory leaks
         pass
 
+    def _with_resolved_hardlink_metadata(self, fileInfo: FileInfo) -> FileInfo:
+        # Hardlink entries do not store a size or meaningful metadata of their own. Resolve them so that
+        # getattr/stat and open agree on the target's size, mtime, and mode while keeping the link's path.
+        resolved = self._resolve_hardlink(fileInfo)
+        if resolved is fileInfo:
+            return fileInfo
+
+        result = fileInfo.clone()
+        result.size = resolved.size
+        result.mtime = resolved.mtime
+        result.mode = resolved.mode
+        return result
+
+    @overrides(MountSource)
+    def lookup(self, path: str, fileVersion: int = 0) -> Optional[FileInfo]:
+        fileInfo = super().lookup(path, fileVersion=fileVersion)
+        return None if fileInfo is None else self._with_resolved_hardlink_metadata(fileInfo)
+
+    @overrides(MountSource)
+    def list(self, path: str) -> Optional[Union[Iterable[str], dict[str, FileInfo]]]:
+        directory = super().list(path)
+        if not isinstance(directory, dict):
+            return directory
+        return {name: self._with_resolved_hardlink_metadata(fileInfo) for name, fileInfo in directory.items()}
+
+    @overrides(MountSource)
+    def list_mode(self, path: str) -> Optional[Union[Iterable[str], dict[str, int]]]:
+        directory = super().list_mode(path)
+        if not isinstance(directory, dict):
+            return directory
+        result: dict[str, int] = {}
+        for name, mode in directory.items():
+            childPath = path.rstrip('/') + '/' + name
+            fileInfo = super().lookup(childPath)
+            result[name] = self._with_resolved_hardlink_metadata(fileInfo).mode if fileInfo else mode
+        return result
+
     @overrides(MountSource)
     def open(self, fileInfo: FileInfo, buffering=-1) -> IO[bytes]:
+        fileInfo = self._resolve_hardlink(fileInfo)
         return cast(
             IO[bytes],
             LibarchiveFile(
@@ -614,3 +661,17 @@ class LibarchiveMountSource(SQLiteIndexMountSource):
                 archiveCache=self._archiveCache,
             ),
         )
+
+    def _resolve_hardlink(self, fileInfo: FileInfo) -> FileInfo:
+        seen = set()
+        for _ in range(MAX_HARDLINK_DEPTH):
+            if not stat.S_ISREG(fileInfo.mode) or not fileInfo.linkname or fileInfo.linkname in seen:
+                break
+            seen.add(fileInfo.linkname)
+            # Use the direct index lookup to keep the cycle guard in this loop instead of recursing through
+            # this class's overridden lookup, which would start a fresh guard for every link.
+            target = super().lookup(SQLiteIndex.normpath(fileInfo.linkname))
+            if not target or not stat.S_ISREG(target.mode):
+                break
+            fileInfo = target
+        return fileInfo
