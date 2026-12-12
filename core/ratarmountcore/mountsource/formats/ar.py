@@ -33,7 +33,10 @@ def _parse_ar_archive(fileObject: IO[bytes]) -> list[tarfile.TarInfo]:
     if magic != b'!<arch>\n' and not is_thin:
         raise RatarmountError(f"Invalid AR magic bytes: {magic!r}")
 
-    offset = fileObject.tell()
+    archive_start = fileObject.tell()
+    fileObject.seek(0, io.SEEK_END)
+    archive_size = fileObject.tell()
+    fileObject.seek(archive_start)
 
     _DECIMAL_NUMBER_REGEX = re.compile(b"[0-9]* *")
 
@@ -135,7 +138,18 @@ def _parse_ar_archive(fileObject: IO[bytes]) -> list[tarfile.TarInfo]:
             continue
 
         if name == GNU_INDEX_NAME:
+            remaining = archive_size - fileObject.tell()
+            if size > remaining:
+                raise RatarmountError(
+                    f"GNU long file name table at offset {offset} claims {size} bytes but only "
+                    f"{remaining} bytes remain in the archive!"
+                )
             long_names = fileObject.read(size)
+            if len(long_names) != size:
+                raise RatarmountError(
+                    f"Incomplete GNU long file name table at offset {offset}: "
+                    f"expected {size} bytes but got {len(long_names)}!"
+                )
             # The table is a normal AR member, so it is padded to an even boundary as well.
             fileObject.seek(size % 2, io.SEEK_CUR)
 

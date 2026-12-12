@@ -15,6 +15,7 @@ from helpers import find_test_file
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from ratarmountcore.mountsource.formats.ar import ARMountSource, _parse_ar_archive
+from ratarmountcore.utils import RatarmountError
 
 LLVM_19_AR_FILES = [
     ('/bar', b'foo\n'),
@@ -168,6 +169,15 @@ def test_multiple_long_names(terminator):
                 assert file.read() == b'%d\n' % i
 
 
+class _GuardedBytesIO(io.BytesIO):
+    """Fails instead of attempting to allocate a huge buffer, emulating a real file object."""
+
+    def read(self, size=-1):
+        if size > 1024 * 1024:
+            raise MemoryError(f"Refusing to read {size} bytes")
+        return super().read(size)
+
+
 def test_parse_bsd_long_name():
     name = b'hello'
     contents = b'abcd'
@@ -217,3 +227,9 @@ def test_thin_long_name_table_padding_is_skipped():
     files = _parse_ar_archive(io.BytesIO(archive))
     assert [file.name for file in files] == [b'/0']
     assert [file.linkname for file in files] == [b'a.o']
+
+
+def test_reject_huge_gnu_long_name_table_size():
+    archive = b'!<arch>\n' + _ar_header(b'//', 9999999999)
+    with pytest.raises(RatarmountError):
+        _parse_ar_archive(_GuardedBytesIO(archive))
