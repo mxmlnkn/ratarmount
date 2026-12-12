@@ -23,6 +23,9 @@ except (ImportError, Exception):
 
 logger = logging.getLogger(__name__)
 
+# PATH_MAX on Linux is 4096 bytes. Longer symlink targets cannot be resolved by the operating system.
+_MAX_SYMLINK_TARGET_SIZE = 4096
+
 
 class ZipMountSource(SQLiteIndexMountSource):
     def __init__(self, fileOrPath: Union[str, IO[bytes], Path], **options) -> None:
@@ -77,8 +80,16 @@ class ZipMountSource(SQLiteIndexMountSource):
         if mode == 0:
             mode = 0o770 if info.is_dir() else 0o660
         if stat.S_ISLNK(info.external_attr >> 16):
-            linkname = self.fileObject.read(info).decode()
             mode = mode | stat.S_IFLNK
+            try:
+                with self.fileObject.open(info) as file:
+                    target = file.read(_MAX_SYMLINK_TARGET_SIZE + 1)
+                if len(target) > _MAX_SYMLINK_TARGET_SIZE:
+                    logger.warning("Ignoring overly long symlink target for '%s'.", info.filename)
+                else:
+                    linkname = target.decode(errors='surrogateescape')
+            except Exception as exception:
+                logger.warning("Could not read symlink target for '%s': %s", info.filename, exception)
         else:
             mode = mode | (stat.S_IFDIR if info.is_dir() else stat.S_IFREG)
 
