@@ -44,6 +44,17 @@ class TestSquashfsMountSource:
         assert find_squashfs_offset(io.BytesIO(b"0" * 1234 + validHeader)) == 1234
         assert find_squashfs_offset(io.BytesIO(b"0" * 1234 + validHeader + validHeader)) == 1234
 
+        image = io.BytesIO(b"0" * 100 + validHeader)
+        assert find_squashfs_offset(image) == 100
+
+        image.seek(50)
+        assert find_squashfs_offset(image) == 100
+        assert image.tell() == 50
+
+        image.seek(100)
+        assert find_squashfs_offset(image) == 100
+        assert image.tell() == 100
+
     @staticmethod
     @pytest.mark.parametrize('compression', compressionsToTest)
     def test_simple_usage(compression):
