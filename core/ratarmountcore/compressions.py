@@ -319,7 +319,9 @@ def check_for_split_file_in(path: str, candidateNames: Iterable[str]) -> Optiona
     # These character tests are necessary because Python's built-in isalpha, isdigit and such
     # all also return true for a lot of Unicode alternatives like for the Thai zero.
 
-    filename = os.path.split(os.path.realpath(path))[1]  # Get file extensions
+    # Get file extensions, consistently with the listing directory. Do not try to resolve symbolic links with
+    # realpath here because they might point to files with different extensions, e.g., simple blobs named by hash.
+    filename = os.path.basename(path)
     if '.' not in filename:
         return None
     basename, extension = filename.rsplit('.', maxsplit=1)
@@ -327,9 +329,8 @@ def check_for_split_file_in(path: str, candidateNames: Iterable[str]) -> Optiona
     # Collect all other files in the folder that might belong to the same split.
     extensions = [name[len(basename) + 1 :] for name in candidateNames if name.startswith(basename + '.')]
     extensions = [e for e in extensions if has_matching_alphabets(e, extension)]
-    if not extensions:
+    if extension not in extensions:
         return None
-    assert extension in extensions
 
     # Note that even if something consists only of letters or only digits it still might be hexadecimal encoding!
     maxFormatSpecifier = ''
