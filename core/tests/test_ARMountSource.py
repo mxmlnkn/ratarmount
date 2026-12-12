@@ -207,3 +207,13 @@ def test_parse_gnu_long_names_use_byte_offsets_into_table():
 
     assert [file.name for file in files] == names
     assert [file.size for file in files] == [len(data) for data in contents]
+
+
+def test_thin_long_name_table_padding_is_skipped():
+    table = b'a.o/\n'
+    archive = b'!<thin>\n' + _ar_header(b'//', len(table)) + table + b'\n'
+    archive += _ar_header(b'/0', 0)
+
+    files = _parse_ar_archive(io.BytesIO(archive))
+    assert [file.name for file in files] == [b'/0']
+    assert [file.linkname for file in files] == [b'a.o']

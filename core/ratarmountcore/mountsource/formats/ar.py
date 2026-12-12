@@ -136,9 +136,8 @@ def _parse_ar_archive(fileObject: IO[bytes]) -> list[tarfile.TarInfo]:
 
         if name == GNU_INDEX_NAME:
             long_names = fileObject.read(size)
-            # GNU ar already includes the padding in the size but other writers may not.
-            if not is_thin:
-                fileObject.seek(size % 2, io.SEEK_CUR)  # Skip padding
+            # The table is a normal AR member, so it is padded to an even boundary as well.
+            fileObject.seek(size % 2, io.SEEK_CUR)
 
             # Retroactively apply the index if it is not the very first entry in the archive.
             for file in files:
