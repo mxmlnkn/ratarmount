@@ -228,6 +228,26 @@ class TestJoinedFile:
         assert file.tell() == 6
 
 
+class TestRawJoinedFileFromFactory:
+    @staticmethod
+    def test_read_across_file_boundaries():
+        file = RawJoinedFileFromFactory([lambda: io.BytesIO(b"foo"), lambda: io.BytesIO(b"bar")])
+        assert file.read(4) == b"foob"
+        assert file.tell() == 4
+        assert file.read(4) == b"ar"
+        assert file.tell() == 6
+
+        assert file.seek(0) == 0
+        assert file.read() == b"foobar"
+        assert file.tell() == 6
+
+        assert file.seek(0) == 0
+        buffer = bytearray(4)
+        assert file.readinto(buffer) == 4
+        assert buffer == b"foob"
+        file.close()
+
+
 class TestJoinedFileFromFactory:
     @staticmethod
     def test_empty_file():
@@ -289,6 +309,14 @@ class TestJoinedFileFromFactory:
         assert file.tell() == 2
 
         assert file.read() == b"rfoo"
+        assert file.tell() == 6
+
+    @staticmethod
+    def test_read_across_file_boundaries():
+        file = JoinedFileFromFactory([lambda: io.BytesIO(b"foo"), lambda: io.BytesIO(b"bar")])
+        assert file.read(4) == b"foob"
+        assert file.tell() == 4
+        assert file.read(4) == b"ar"
         assert file.tell() == 6
 
     @staticmethod

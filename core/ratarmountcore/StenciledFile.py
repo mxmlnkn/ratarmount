@@ -263,38 +263,47 @@ class RawJoinedFileFromFactory(io.RawIOBase):
             byteView[: len(readBytes)] = readBytes
         return len(readBytes)
 
+    def _read1_unlocked(self, size):
+        assert size >= 0
+
+        i = self._find_stencil(self.offset)
+        if i >= len(self.sizes):
+            return b''
+
+        fileObject = self._get_file_object(i)
+
+        # Note that seek and read of the file object itself do not seem to check against this and
+        # instead lead to a segmentation fault in the multithreading tests.
+        if fileObject.closed:
+            raise ValueError("A closed file cannot be read from!")
+
+        offsetInsideStencil = self.offset - self.cumsizes[i]
+        assert offsetInsideStencil >= 0
+        assert offsetInsideStencil < self.sizes[i]
+        fileObject.seek(offsetInsideStencil, io.SEEK_SET)
+
+        # Read as much as requested or as much as the current contiguous region / stencil still contains.
+        readableSize = min(size, self.sizes[i] - offsetInsideStencil)
+        tmp = fileObject.read(readableSize)
+        self.offset += len(tmp)
+        return tmp
+
     @overrides(io.RawIOBase)
     def read(self, size: int = -1) -> bytes:
         if self.closed:  # pylint: disable=using-constant-test
             raise ValueError("I/O operation on closed file.")
         if size < 0:
             size = self.cumsizes[-1] - self.offset
+        elif size == 0:
+            return b''
 
-        # This loop works in a kind of leapfrog fashion. On each even loop iteration it seeks to the next stencil
-        # and on each odd iteration it reads the data and increments the offset inside the stencil!
         result = b''
-        i = self._find_stencil(self.offset)
-        if i >= len(self.sizes):
-            return result
-
         with self.fileObjectLock or contextlib.nullcontext():
-            fileObject = self._get_file_object(i)
-
-            # Note that seek and read of the file object itself do not seem to check against this and
-            # instead lead to a segmentation fault in the multithreading tests.
-            if fileObject.closed:
-                raise ValueError("A closed file can't be read from!")
-
-            offsetInsideStencil = self.offset - self.cumsizes[i]
-            assert offsetInsideStencil >= 0
-            assert offsetInsideStencil < self.sizes[i]
-            fileObject.seek(offsetInsideStencil, io.SEEK_SET)
-
-            # Read as much as requested or as much as the current contiguous region / stencil still contains
-            readableSize = min(size, self.sizes[i] - (self.offset - self.cumsizes[i]))
-            tmp = fileObject.read(readableSize)
-            self.offset += len(tmp)
-            result += tmp
+            while len(result) < size:
+                tmp = self._read1_unlocked(size - len(result))
+                if not tmp:
+                    break
+                result += tmp
 
         return result
 
