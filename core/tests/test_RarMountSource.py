@@ -48,6 +48,27 @@ class TestRarMountSource:
                     assert file.read() == b'fighter'
 
     @staticmethod
+    def test_hardlinks_are_regular_files_with_resolved_content():
+        with RarMountSource(find_test_file('hardlink.rar')) as mountSource:
+            targetInfo = mountSource.lookup('/target')
+            assert targetInfo
+            targetMode = targetInfo.mode
+            for path in ['/target', '/hardlink']:
+                fileInfo = mountSource.lookup(path)
+                assert fileInfo, path
+                assert stat.S_ISREG(fileInfo.mode), path
+                assert fileInfo.mode == targetMode, path
+                assert fileInfo.linkname == "", path
+                assert fileInfo.size == 6, path
+                with mountSource.open(fileInfo) as file:
+                    assert file.read() == b'iriya\n', path
+
+            entries = mountSource.list('/')
+            assert set(entries) == {'target', 'hardlink'}
+            assert stat.S_ISREG(entries['hardlink'].mode)
+            assert mountSource.list_mode('/') == {'target': targetMode, 'hardlink': targetMode}
+
+    @staticmethod
     def test_modification_time():
         # Both archives were created in UTC+2 from the same files. RAR5 stores UTC, RAR4 stores local time.
         expected = calendar.timegm((2019, 5, 5, 11, 10, 46))

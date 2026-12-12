@@ -138,6 +138,13 @@ zip -r --symlinks folder-symlink.zip foo
 rar a -ol folder-symlink.rar foo
 7z a -ol folder-symlink.7z foo
 
+# RAR stores hardlinks as separate entries without data referencing the target, need -oh to save them.
+mkdir rar-hardlink
+echo iriya > rar-hardlink/target
+ln rar-hardlink/target rar-hardlink/hardlink
+( cd rar-hardlink && rar a -oh -idq ../hardlink.rar target hardlink )
+rm -r rar-hardlink
+
 tar -cf- foo | sqfstar -force -noI -noId -noD -noF -noX folder-symlink.no-compression.squashfs
 for compression in gzip lzma lzo lz4 xz zstd; do
     tar -cf- foo | sqfstar -force -comp "$compression" "folder-symlink.$compression.squashfs"

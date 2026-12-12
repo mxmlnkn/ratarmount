@@ -89,7 +89,12 @@ class RarMountSource(MountSource):
 
     @staticmethod
     def _get_mode(info: "rarfile.RarInfo") -> int:
-        return info.mode | (stat.S_IFLNK if info.file_redir else (stat.S_IFDIR if info.is_dir() else stat.S_IFREG))
+        mode = info.mode & 0o777
+        if info.host_os != rarfile.RAR_OS_UNIX or mode == 0:
+            mode = 0o770 if info.is_dir() else 0o660
+        if info.is_symlink():
+            return mode | stat.S_IFLNK
+        return mode | (stat.S_IFDIR if info.is_dir() else stat.S_IFREG)
 
     @staticmethod
     def _convert_to_file_info(normalizedPath: str, info: "rarfile.RarInfo") -> FileInfo:
@@ -107,8 +112,8 @@ class RarMountSource(MountSource):
             size     = info.file_size,
             mtime    = mtime,
             mode     = RarMountSource._get_mode(info),
-            # file_redir is (type, flags, target) or None. Only tested for type == RAR5_XREDIR_UNIX_SYMLINK.
-            linkname = info.file_redir[2] if info.file_redir else "",
+            # file_redir is (type, flags, target) or None. Only symlinks carry a link target here.
+            linkname = info.file_redir[2] if info.file_redir and info.is_symlink() else "",
             uid      = get_userid(),
             gid      = get_groupid(),
             userdata = [(normalizedPath, info)],
