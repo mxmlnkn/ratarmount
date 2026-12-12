@@ -145,20 +145,50 @@ def unmount_list_checked(mountPoints: list[str]) -> int:
 
 @forbid_call_from_fuse
 def determine_mount_point(mount_source: str):
-    mount_point = strip_suffix(mount_source, compile_suffix_rules(['/all/']))
+    # Do not derive names from query parameters or fragments because those may contain credentials,
+    # e.g., signed URL tokens, which would leak into folder names and logs.
+    is_url = '://' in mount_source
+    clean_mount_source = mount_source.split('#', 1)[0].split('?', 1)[0] if is_url else mount_source
+    if not is_url:
+        # Normalize so that trailing slashes and '..' components cannot turn the stripped stem into an
+        # empty, '.' or '..' path component.
+        clean_mount_source = os.path.normpath(clean_mount_source)
 
-    if '://' in mount_point:
+    mount_point = strip_suffix(clean_mount_source, compile_suffix_rules(['/all/']))
+
+    if is_url:
         # There will be at least 2 slashes in mount_point, namely from ://.
         mount_point = mount_point.rsplit('/', 1)[1]
 
+        # An authority-only URL has no path, so the split above returns the userinfo@host part. A URL ending
+        # in '/' has no basename. Derive a non-empty name from the host with its userinfo removed and the last
+        # folder in all these cases. An '@' in the last path component is part of the object name, not
+        # userinfo, so only re-derive when there is no path at all.
+        if mount_point in ('', '.', '..') or '/' not in clean_mount_source.split('://', 1)[1]:
+            url = clean_mount_source.split('://', 1)[1]
+            host, _, path = url.partition('/')
+            host = host.rsplit('@', 1)[-1].replace(os.sep, '_')
+            if not host or host in ('.', '..'):
+                host = 'remote'
+            lastFolder = path.rstrip('/').rsplit('/', 1)[-1]
+            if lastFolder in ('.', '..'):
+                lastFolder = ''
+            mount_point = f"{host}.mounted" if not lastFolder else os.path.join(host, lastFolder + '.mounted')
+    elif os.path.basename(mount_point) in ('', '.', '..'):
+        # If the archive basename consists only of an extension, e.g., '.tar' or '...tar', then stripping it
+        # leaves an empty, '.' or '..' path component. Keep the original basename and append the marker so the
+        # inferred mount point cannot become the archive's directory or an ancestor.
+        original_basename = os.path.basename(clean_mount_source)
+        mount_point = os.path.join(os.path.dirname(mount_point), original_basename + '.mounted')
+
     # Files might not have a standard archive file extension, e.g., chimera files or docx (ZIP) and so on.
     # Therefore, try to generically strip the file extension.
-    if mount_point == mount_source:
+    if mount_point == clean_mount_source:
         # splitext is smarter than split('.') and will not split dots in parent folders!
         mount_point = os.path.splitext(mount_point)[0]
 
     # If the file has no extension at all, then add one to get a different mount point:
-    if mount_point == mount_source:
+    if mount_point == clean_mount_source:
         mount_point = mount_point + ".mounted"
 
     if os.path.exists(mount_point) and not os.path.isdir(mount_point):
@@ -166,6 +196,19 @@ def determine_mount_point(mount_source: str):
             "No mount point was specified and failed to automatically infer a valid one. "
             "Please explicitly specify a mount point. See --help."
         )
+
+    if not is_url:
+        archive_directory = os.path.dirname(os.path.realpath(clean_mount_source))
+        real_mount_point = os.path.realpath(mount_point)
+        try:
+            if os.path.commonpath([archive_directory, real_mount_point]) == real_mount_point:
+                raise argparse.ArgumentTypeError(
+                    "No mount point was specified and failed to automatically infer a valid one because it "
+                    "would be the archive's directory or an ancestor. Please explicitly specify a mount point. "
+                    "See --help."
+                )
+        except ValueError:
+            pass
 
     logger.info("No mount point specified. Automatically inferred: %s", mount_point)
     return mount_point
