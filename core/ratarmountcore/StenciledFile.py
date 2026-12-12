@@ -53,10 +53,10 @@ class RawStenciledFile(FixedRawIOBase):
             self.fileObjects, self.offsets, self.sizes = zip(*fileStencils)
 
         # Check whether values make sense
-        for offset in self.offsets:
-            assert offset >= 0
-        for size in self.sizes:
-            assert size >= 0
+        if any(offset < 0 for offset in self.offsets):
+            raise ValueError("Stencil offsets must be non-negative")
+        if any(size < 0 for size in self.sizes):
+            raise ValueError("Stencil sizes must be non-negative")
 
         # Filter out zero-sized regions (or else we would have to skip them inside 'readinto' in order to not
         # return an empty reply even though the end of file has not been reached yet!)
