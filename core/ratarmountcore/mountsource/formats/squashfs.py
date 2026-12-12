@@ -420,9 +420,11 @@ class SquashFSMountSource(SQLiteIndexMountSource):
         linkname = ""
         if info.is_symlink:
             linkname = info.readlink()
-            mode = mode | stat.S_IFLNK
-        else:
+            if stat.S_IFMT(mode) == 0:
+                mode = mode | stat.S_IFLNK
+        elif stat.S_IFMT(mode) == 0:
             # Note that PySquashfsImage.file.Directory inherits from file.File, i.e., info can also be a directory.
+            # Preserve already-typed inodes such as FIFOs, sockets, and device files.
             mode = mode | (stat.S_IFDIR if info.is_dir else stat.S_IFREG)
 
         path, name = SQLiteIndex.normpath(self.transform(info.path)).rsplit("/", 1)

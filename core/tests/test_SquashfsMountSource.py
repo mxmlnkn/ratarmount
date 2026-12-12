@@ -28,6 +28,46 @@ if importlib.util.find_spec('PySquashfsImage'):
         compressionsToTest.append('zstd')
 
 
+class _FakeSquashfsEntry:
+    def __init__(
+        self,
+        mode: int,
+        path: str,
+        is_dir: bool = False,
+        is_symlink: bool = False,
+        is_file: bool = True,
+        linkname: str = '',
+        size: int = 0,
+        time: int = 0,
+    ):
+        self.mode = mode
+        self.path = path
+        self.is_dir = is_dir
+        self.is_symlink = is_symlink
+        self.is_file = is_file
+        self.linkname = linkname
+        self.size = size
+        self.time = time
+
+    def readlink(self) -> str:
+        return self.linkname
+
+
+def test_convert_to_row_preserves_inode_type():
+    mountSource = object.__new__(SquashFSMountSource)
+    mountSource.transform = lambda path: path
+
+    fifo = _FakeSquashfsEntry(stat.S_IFIFO | 0o644, '/fifo', is_file=False)
+    regular = _FakeSquashfsEntry(0o644, '/regular')
+    directory = _FakeSquashfsEntry(0o755, '/directory', is_dir=True, is_file=False)
+    symlink = _FakeSquashfsEntry(stat.S_IFLNK | 0o777, '/symlink', is_symlink=True, is_file=False, linkname='target')
+
+    assert stat.S_IFMT(mountSource._convert_to_row(0, fifo)[6]) == stat.S_IFIFO
+    assert stat.S_ISREG(mountSource._convert_to_row(0, regular)[6])
+    assert stat.S_ISDIR(mountSource._convert_to_row(0, directory)[6])
+    assert stat.S_ISLNK(mountSource._convert_to_row(0, symlink)[6])
+
+
 class TestSquashfsMountSource:
     @staticmethod
     def test_find_magic_bytes():
