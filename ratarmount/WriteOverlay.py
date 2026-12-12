@@ -460,6 +460,20 @@ class WritableFolderMountSource(fuse.Operations):
     @overrides(fuse.Operations)
     @check_allowed_paths('path')
     def mknod(self, path: str, mode: int, dev: int):
+        # Guard against character or block devices risks exposing or modifying real devices through the FUSE mount.
+        if stat.S_ISCHR(mode) or stat.S_ISBLK(mode):
+            raise fuse.FuseOSError(errno.EPERM)
+
+        # Sockets cannot be represented as persistent overlay entries.
+        # Opening a FIFO would block the single-threaded FUSE daemon.
+        if stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode):
+            raise fuse.FuseOSError(errno.EOPNOTSUPP)
+
+        # Setuid and setgid bits are stripped elsewhere because executing files from the overlay must not
+        # elevate privileges, so reject them here too.
+        if mode & (stat.S_ISUID | stat.S_ISGID):
+            raise fuse.FuseOSError(errno.EPERM)
+
         self._ensure_parent_exists(path)
         os.mknod(self._realpath(path), mode, dev)
 
