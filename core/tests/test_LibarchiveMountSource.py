@@ -287,6 +287,51 @@ class TestLibarchiveMountSource:
             assert modes['link'] == listedTarget.mode
 
     @staticmethod
+    def test_special_permission_bits_and_file_types(tmp_path):
+        path = tmp_path / 'modes.tar'
+        with tarfile.open(path, 'w') as tarFile:
+            tinfo = tarfile.TarInfo('suid')
+            tinfo.size = 1
+            tinfo.mode = 0o4755
+            tarFile.addfile(tinfo, io.BytesIO(b'A'))
+
+            tinfo = tarfile.TarInfo('sticky')
+            tinfo.type = tarfile.DIRTYPE
+            tinfo.mode = 0o1755
+            tarFile.addfile(tinfo)
+
+            tinfo = tarfile.TarInfo('fifo')
+            tinfo.type = tarfile.FIFOTYPE
+            tinfo.mode = 0o644
+            tarFile.addfile(tinfo)
+
+            tinfo = tarfile.TarInfo('blockdev')
+            tinfo.type = tarfile.BLKTYPE
+            tinfo.mode = 0o660
+            tinfo.devmajor = 1
+            tinfo.devminor = 3
+            tarFile.addfile(tinfo)
+
+        with LibarchiveMountSource(str(path)) as mountSource:
+            suid = mountSource.lookup('/suid')
+            assert suid
+            assert stat.S_ISREG(suid.mode)
+            assert suid.mode & stat.S_ISUID
+
+            sticky = mountSource.lookup('/sticky')
+            assert sticky
+            assert stat.S_ISDIR(sticky.mode)
+            assert sticky.mode & stat.S_ISVTX
+
+            fifo = mountSource.lookup('/fifo')
+            assert fifo
+            assert stat.S_ISFIFO(fifo.mode)
+
+            blockDevice = mountSource.lookup('/blockdev')
+            assert blockDevice
+            assert stat.S_ISBLK(blockDevice.mode)
+
+    @staticmethod
     def test_hardlink_cycle_does_not_loop(tmp_path):
         path = tmp_path / 'hardlink-cycle.tar'
         with tarfile.open(path, 'w') as tarFile:

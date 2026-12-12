@@ -141,13 +141,19 @@ class ArchiveEntry:
                     break
                 size += readSize
 
-        mode = self.mode() & 0o777
+        mode = self.mode() & 0o7777
         linkname = ""
         if self.is_symbolic_link():
             linkname = self.linkname() or ""
             mode = mode | stat.S_IFLNK
         else:
-            mode = mode | (stat.S_IFDIR if self.is_directory() else stat.S_IFREG)
+            filetype = self.filetype() & 0o170000
+            if self.is_directory():
+                mode |= stat.S_IFDIR
+            elif filetype in (stat.S_IFCHR, stat.S_IFBLK, stat.S_IFIFO, stat.S_IFSOCK):
+                mode |= filetype
+            else:
+                mode |= stat.S_IFREG
             # libarchive reports hardlinks through the same accessor as symlinks, but as non-symlink entries.
             # Store their normalized target path so that they can be resolved without symlink semantics,
             # which would resolve relative to the entry's directory.
