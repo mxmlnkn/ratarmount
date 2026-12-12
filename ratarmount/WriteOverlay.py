@@ -1,5 +1,6 @@
 import errno
 import functools
+import inspect
 import os
 import shutil
 import sqlite3
@@ -21,25 +22,23 @@ from ratarmountcore.utils import RatarmountError, overrides
 from .fuse import fuse
 
 
-def check_ignored_prefixes(parameter_name: str = 'path'):
+def check_allowed_paths(*parameter_names: str):
+    """Reject hidden overlay database paths and ignored prefixes before invoking the wrapped method."""
+
     def decorator(func):
+        parameters = list(inspect.signature(func).parameters)
+        parameter_indices = [(name, parameters.index(name) - 1) for name in parameter_names]
+
         @functools.wraps(func)
         def wrapper(self, *args, **kwargs):
-            if not self.ignoredPrefixes:
-                return func(self, *args, **kwargs)
-
-            if parameter_name in kwargs:
-                path = kwargs[parameter_name]
-            elif args:
-                # We assume that the first parameter is the one to be checked.
-                path = args[0]
-            else:
-                return func(self, *args, **kwargs)
-
-            # Check if path starts with any ignored prefix.
-            if any(path.startswith(prefix) for prefix in self.ignoredPrefixes):
-                raise FileNotFoundError(f"Accessing forbidden folder: {path}")
-
+            for name, index in parameter_indices:
+                if name in kwargs:
+                    path = kwargs[name]
+                elif 0 <= index < len(args):
+                    path = args[index]
+                else:
+                    continue
+                self.check_path_is_allowed(path)
             return func(self, *args, **kwargs)
 
         return wrapper
@@ -67,6 +66,15 @@ class WritableFolderMountSource(fuse.Operations):
     """
 
     hiddenDatabaseName = '.ratarmount.overlay.sqlite'
+    # For temporary SQLite file suffixes, see https://www.sqlite.org/tempfiles.html
+    _hiddenDatabaseNames = frozenset(
+        {
+            hiddenDatabaseName,
+            hiddenDatabaseName + '-journal',
+            hiddenDatabaseName + '-shm',
+            hiddenDatabaseName + '-wal',
+        }
+    )
 
     def __init__(self, path: str, mountSource: MountSource, ignoredPrefixes: Optional[list[str]] = None) -> None:
         if os.path.lexists(path):
@@ -159,6 +167,18 @@ class WritableFolderMountSource(fuse.Operations):
         parentPath = self._split_path(path)[0]
         if not os.path.exists(self._realpath(parentPath)) and self.mountSource.is_dir(parentPath):
             os.makedirs(self._realpath(parentPath), exist_ok=True)
+
+    def is_database_path(self, path: str) -> bool:
+        folder, name = self._split_path(path)
+        return folder == '' and name in self._hiddenDatabaseNames
+
+    def check_path_is_allowed(self, path: str) -> None:
+        normalizedPath = os.path.normpath('/' + path.lstrip('/'))
+        forbiddenPrefixes = [*self.ignoredPrefixes, *(f'/{name}/' for name in self._hiddenDatabaseNames)]
+        if any(
+            normalizedPath == prefix.rstrip('/') or normalizedPath.startswith(prefix) for prefix in forbiddenPrefixes
+        ):
+            raise fuse.FuseOSError(errno.ENOENT)
 
     def _ensure_file_is_modifiable(self, path):
         self._ensure_parent_exists(path)
@@ -292,12 +312,12 @@ class WritableFolderMountSource(fuse.Operations):
     # Metadata modification
 
     @overrides(fuse.Operations)
-    @check_ignored_prefixes('path')
+    @check_allowed_paths('path')
     def chmod(self, path: str, mode: int):
         self._set_file_metadata(path, lambda p: os.chmod(p, mode), {'mode': mode})
 
     @overrides(fuse.Operations)
-    @check_ignored_prefixes('path')
+    @check_allowed_paths('path')
     def chown(self, path: str, uid: int, gid: int):
         data = {}
         if uid != -1:
@@ -311,7 +331,7 @@ class WritableFolderMountSource(fuse.Operations):
         self._set_file_metadata(path, lambda p: None, data)
 
     @overrides(fuse.Operations)
-    @check_ignored_prefixes('path')
+    @check_allowed_paths('path')
     def utimens(self, path: str, times: Optional[tuple[int, int]] = None):
         """Argument "times" is a (atime, mtime) tuple. If "times" is None, use the current time."""
 
@@ -321,6 +341,7 @@ class WritableFolderMountSource(fuse.Operations):
         self._set_file_metadata(path, lambda p: os.utime(p, ns=ns), {'mtime': mtime})
 
     @overrides(fuse.Operations)
+    @check_allowed_paths('old', 'new')
     def rename(self, old: str, new: str):
         if not self.mountSource.exists(old) or self.is_deleted(old):
             raise fuse.FuseOSError(errno.ENOENT)
@@ -347,12 +368,12 @@ class WritableFolderMountSource(fuse.Operations):
     # Links
 
     @overrides(fuse.Operations)
-    @check_ignored_prefixes('target')
+    @check_allowed_paths('target')
     def symlink(self, target: str, source: str):
         os.symlink(source, self._realpath(target))
 
     @overrides(fuse.Operations)
-    @check_ignored_prefixes('target')
+    @check_allowed_paths('target', 'source')
     def link(self, target: str, source: str):
         # Can only hardlink to files which are also in the overlay folder.
         overlaySource = self._realpath(source)
@@ -366,13 +387,13 @@ class WritableFolderMountSource(fuse.Operations):
     # Folders
 
     @overrides(fuse.Operations)
-    @check_ignored_prefixes('path')
+    @check_allowed_paths('path')
     def mkdir(self, path: str, mode: int):
         self._open(path, mode | stat.S_IFDIR)
         os.mkdir(self._realpath(path), mode)
 
     @overrides(fuse.Operations)
-    @check_ignored_prefixes('path')
+    @check_allowed_paths('path')
     def rmdir(self, path: str):
         if not self.mountSource.exists(path) or self.is_deleted(path):
             raise fuse.FuseOSError(errno.ENOENT)
@@ -395,7 +416,7 @@ class WritableFolderMountSource(fuse.Operations):
     # Files
 
     @overrides(fuse.Operations)
-    @check_ignored_prefixes('path')
+    @check_allowed_paths('path')
     def open(self, path: str, flags: int):
         # if flags & os.O_CREAT != 0:  # I hope that FUSE simple calls create in this case.
         #    self._open(path)   # what would the default mode even be?
@@ -409,7 +430,7 @@ class WritableFolderMountSource(fuse.Operations):
         return os.open(self._realpath(path), flags)
 
     @overrides(fuse.Operations)
-    @check_ignored_prefixes('path')
+    @check_allowed_paths('path')
     def create(self, path: str, mode: int, fi=None):
         self._open(path, mode)
         # TODO Use the correct flags according after fixing argument forwarding in mfusepy.
@@ -418,7 +439,7 @@ class WritableFolderMountSource(fuse.Operations):
         return os.open(self._realpath(path), os.O_RDWR | os.O_CREAT | os.O_TRUNC, mode)
 
     @overrides(fuse.Operations)
-    @check_ignored_prefixes('path')
+    @check_allowed_paths('path')
     def unlink(self, path: str):
         # Note that despite the name this is called for removing both, files and links.
 
@@ -437,13 +458,13 @@ class WritableFolderMountSource(fuse.Operations):
             self._mark_as_deleted(path)
 
     @overrides(fuse.Operations)
-    @check_ignored_prefixes('path')
+    @check_allowed_paths('path')
     def mknod(self, path: str, mode: int, dev: int):
         self._ensure_parent_exists(path)
         os.mknod(self._realpath(path), mode, dev)
 
     @overrides(fuse.Operations)
-    @check_ignored_prefixes('path')
+    @check_allowed_paths('path')
     def truncate(self, path: str, length: int, fh=None):
         self._ensure_file_is_modifiable(path)
         os.truncate(self._realpath(path), length)
@@ -451,7 +472,7 @@ class WritableFolderMountSource(fuse.Operations):
     # Actual writing
 
     @overrides(fuse.Operations)
-    @check_ignored_prefixes('path')
+    @check_allowed_paths('path')
     def write(self, path: str, data, offset: int, fh):
         os.lseek(fh, offset, 0)
         return os.write(fh, data)
@@ -459,17 +480,17 @@ class WritableFolderMountSource(fuse.Operations):
     # Flushing
 
     @overrides(fuse.Operations)
-    @check_ignored_prefixes('path')
+    @check_allowed_paths('path')
     def flush(self, path: str, fh):
         return os.fsync(fh)
 
     @overrides(fuse.Operations)
-    @check_ignored_prefixes('path')
+    @check_allowed_paths('path')
     def fsync(self, path: str, datasync: int, fh):
         return os.fsync(fh) if datasync == 0 else os.fdatasync(fh)
 
     @overrides(fuse.Operations)
-    @check_ignored_prefixes('path')
+    @check_allowed_paths('path')
     def statfs(self, path: str):
         return self._statfs.copy()
 
