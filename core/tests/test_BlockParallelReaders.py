@@ -25,7 +25,7 @@ except ImportError:
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from ratarmountcore.BlockParallelReaders import ParallelXZReader, ParallelZstdReader
+from ratarmountcore.BlockParallelReaders import BlockParallelReader, ParallelXZReader, ParallelZstdReader
 
 
 def test_find_block():
@@ -69,6 +69,59 @@ def test_block_size():
     assert blockSize([0, 2, 4], 0) == 2
     assert blockSize([0, 2, 4], 1) == 2
     assert blockSize([0, 2, 4], 2) == 0
+
+
+def _write_multistream_xz(path: Path, data: bytes) -> None:
+    path.write_bytes(lzma.compress(data[: len(data) // 2]) + lzma.compress(data[len(data) // 2 :]))
+
+
+def test_parallel_xz_reader_read_all(tmp_path):
+    data = os.urandom(1000)
+    path = tmp_path / 'multi-stream.xz'
+    _write_multistream_xz(path, data)
+
+    reader = ParallelXZReader(str(path), parallelization=2)
+    try:
+        assert reader.read(100) == data[:100]
+        assert reader.read(-1) == data[100:]
+        assert reader.tell() == len(data)
+        assert reader.read(-1) == b""
+        assert reader.read() == b""
+        assert reader.seek(0, io.SEEK_END) == len(data)
+        assert reader.read(-1) == b""
+        reader.seek(0)
+        assert reader.read(-1) == data
+    finally:
+        reader.close()
+
+
+def test_block_parallel_reader_empty_block_boundaries():
+    reader = BlockParallelReader('dummy', io.BytesIO(), [], parallelization=2)
+    try:
+        assert reader.seek(0, io.SEEK_END) == 0
+        assert reader._read(-1, lambda *_: b"") == b""
+        assert reader._read(10, lambda *_: b"") == b""
+        reader.seek(5)
+        assert reader._read(-1, lambda *_: b"") == b""
+    finally:
+        reader.close()
+
+
+def test_parallel_xz_reader_close_is_idempotent(tmp_path):
+    data = os.urandom(1000)
+    path = tmp_path / 'multi-stream.xz'
+    _write_multistream_xz(path, data)
+
+    reader = ParallelXZReader(str(path), parallelization=2)
+    assert reader.read(1) == data[:1]
+    assert reader._pool is not None
+    reader.close()
+    assert reader.closed
+    reader.join_threads()
+    reader.close()
+    assert reader.closed
+    with pytest.raises(ValueError, match='closed file'):
+        reader.read(1)
 
 
 @pytest.mark.parallel
@@ -302,3 +355,25 @@ class TestParallelZstdReader:
         for bufferSize in [37, 1024, 128 * 1000]:
             self._test_sequential_reading(archivePath, bufferSize, parallelization)
         self._test_random_reads(archivePath, 200, parallelization)
+
+
+def test_close_joins_threads_when_file_close_raises(monkeypatch):
+    class FailingCloseFile(io.BytesIO):
+        def close(self):
+            if not getattr(self, '_failed', False):
+                self._failed = True
+                raise OSError("close failed")
+            super().close()
+
+    reader = BlockParallelReader('dummy', FailingCloseFile(), [], parallelization=2)
+    joined = False
+
+    def join_threads():
+        nonlocal joined
+        joined = True
+
+    monkeypatch.setattr(reader, 'join_threads', join_threads)
+    with pytest.raises(OSError, match='close failed'):
+        reader.close()
+    assert joined
+    assert reader.closed

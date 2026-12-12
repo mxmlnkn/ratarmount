@@ -69,9 +69,10 @@ class BlockParallelReader(io.BufferedIOBase):
         assert self.fileobj.readable()
 
     def join_threads(self):
-        self._pool.close()
-        self._pool.join()
-        self._pool = None
+        if self._pool:
+            self._pool.close()
+            self._pool.join()
+            self._pool = None
 
     def _get_pool(self):
         if not self._pool:
@@ -110,9 +111,15 @@ class BlockParallelReader(io.BufferedIOBase):
 
     @overrides(io.BufferedIOBase)
     def close(self) -> None:
-        self.fileobj.close()
-        if self._pool:
-            self._pool.close()
+        if self.closed:  # pylint: disable=using-constant-test
+            return
+        try:
+            try:
+                self.fileobj.close()
+            finally:
+                self.join_threads()
+        finally:
+            super().close()
 
     @overrides(io.BufferedIOBase)
     def fileno(self) -> int:
@@ -136,7 +143,7 @@ class BlockParallelReader(io.BufferedIOBase):
         if whence == io.SEEK_CUR:
             self._offset += offset
         elif whence == io.SEEK_END:
-            self._offset = self.blockBoundaries[-1] + offset
+            self._offset = (self.blockBoundaries[-1] if self.blockBoundaries else 0) + offset
         elif whence == io.SEEK_SET:
             self._offset = offset
 
@@ -150,6 +157,13 @@ class BlockParallelReader(io.BufferedIOBase):
         return self._offset
 
     def _read(self, size: int, decodeBlock) -> bytes:
+        if self.closed:  # pylint: disable=using-constant-test
+            raise ValueError("I/O operation on closed file.")
+        if size < 0:
+            size = max(0, self.blockBoundaries[-1] - self._offset) if self.blockBoundaries else 0
+        if size == 0:
+            return b""
+
         blocks = []
         blockNumber = self._find_block(self.blockBoundaries, self._offset)
         if blockNumber is None:
