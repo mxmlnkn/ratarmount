@@ -241,10 +241,10 @@ def find_squashfs_offset(fileobj: IO[bytes], maxSkip=1024 * 1024) -> int:
     Looks for the SquashFS superblock, which can be at something other than offset 0 for AppImage files.
     """
     # https://dr-emann.github.io/squashfs/squashfs.html#_the_superblock
-    if is_squashfs(fileobj):
-        return 0
-
     oldOffset = fileobj.tell()
+    if is_squashfs(fileobj):
+        return oldOffset
+
     try:
         magic = b"hsqs"
         data = fileobj.read(maxSkip + len(magic))
@@ -253,9 +253,9 @@ def find_squashfs_offset(fileobj: IO[bytes], maxSkip=1024 * 1024) -> int:
             magicOffset = data.find(magic, magicOffset + 1)
             if magicOffset < 0 or magicOffset >= len(data):
                 break
-            fileobj.seek(magicOffset)
+            fileobj.seek(oldOffset + magicOffset)
             if is_squashfs(fileobj):
-                return magicOffset
+                return oldOffset + magicOffset
     finally:
         fileobj.seek(oldOffset)
 
