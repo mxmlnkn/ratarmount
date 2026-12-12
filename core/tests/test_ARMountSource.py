@@ -90,6 +90,22 @@ ARCHIVES = [
         ],
     ),
     (
+        "ar-GNU-long-names.a",
+        [
+            ('/first_long_object_name.o', b'first\n'),
+            ('/second_long_object_name.o', b'second\n'),
+            ('/third_long_object_name.o', b'third\n'),
+        ],
+    ),
+    (
+        "ar-llvm-22-coff-long-names.ar",
+        [
+            ('/first_long_object_name.o', b'first\n'),
+            ('/second_long_object_name.o', b'second\n'),
+            ('/third_long_object_name.o', b'third\n'),
+        ],
+    ),
+    (
         "ar-GCC-main.a",
         [
             ('/main.o', '9b1c420c2969e36f511eba7695aeccc4'),

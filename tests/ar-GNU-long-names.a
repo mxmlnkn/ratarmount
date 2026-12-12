@@ -1,0 +1,13 @@
+!<arch>
+//                                              80        `
+first_long_object_name.o/
+second_long_object_name.o/
+third_long_object_name.o/
+
+/0              0           0     0     644     6         `
+first
+/26             0           0     0     644     7         `
+second
+
+/53             0           0     0     644     6         `
+third

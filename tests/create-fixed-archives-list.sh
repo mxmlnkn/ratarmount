@@ -24,6 +24,12 @@ pytestedTests+=(
     19696f24a91fc4e8950026f9c801a0d0 tests/simple.Z                               simple
 
     d3b07384d113edec49eaa6238ad5ff00 tests/single-file.ar                         bar
+    eb260e9ae827821beceeed4104f0ad89 tests/ar-GNU-long-names.a                    first_long_object_name.o
+    59d0d19fc45ca69230d858f60a5557f8 tests/ar-GNU-long-names.a                    second_long_object_name.o
+    aa62cba149c51923916eff46f80fe74c tests/ar-GNU-long-names.a                    third_long_object_name.o
+    eb260e9ae827821beceeed4104f0ad89 tests/ar-llvm-22-coff-long-names.ar          first_long_object_name.o
+    59d0d19fc45ca69230d858f60a5557f8 tests/ar-llvm-22-coff-long-names.ar          second_long_object_name.o
+    aa62cba149c51923916eff46f80fe74c tests/ar-llvm-22-coff-long-names.ar          third_long_object_name.o
     d3b07384d113edec49eaa6238ad5ff00 tests/single-file.cab                        bar
     d3b07384d113edec49eaa6238ad5ff00 tests/single-file.iso.bz2                    single-file.iso/bar
     d3b07384d113edec49eaa6238ad5ff00 tests/single-file.xar                        bar
