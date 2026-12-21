@@ -39,7 +39,9 @@ def test_list_skips_corrupt_inodes_and_decodes_names(monkeypatch):
         inode_at=lambda path: directory,
         inodes={1: 'one', 2: 'two'},
     )
-    monkeypatch.setattr(ext4_module, 'ext4', types.SimpleNamespace(inode=types.SimpleNamespace(Directory=FakeDirectory)))
+    monkeypatch.setattr(
+        ext4_module, 'ext4', types.SimpleNamespace(inode=types.SimpleNamespace(Directory=FakeDirectory))
+    )
 
     assert source._list('/', lambda inode: inode) == {'ok': 'one', 'bad\udcffname': 'two'}
 
