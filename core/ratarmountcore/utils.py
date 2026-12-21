@@ -100,8 +100,9 @@ class LRUCache(Generic[KeyType, ValueType]):
         self.lastUsed.append(key)
 
     def __getitem__(self, key: KeyType):
+        value = self.data.__getitem__(key)
         self._refresh(key)
-        return self.data.__getitem__(key)
+        return value
 
     def get(self, key: KeyType, default: Optional[ValueType] = None):
         if key in self.lastUsed:
@@ -144,8 +145,11 @@ class LRUCache(Generic[KeyType, ValueType]):
         return self.data.values()
 
     def setdefault(self, key: KeyType, default: ValueType):
-        self._refresh(key)
-        return self.data.setdefault(key, default)
+        if key in self.data:
+            self._refresh(key)
+            return self.data[key]
+        self[key] = default
+        return default
 
     def __bool__(self):
         return bool(self.data)

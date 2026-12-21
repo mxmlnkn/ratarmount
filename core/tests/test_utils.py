@@ -128,6 +128,35 @@ def test_lru_cache():
     assert not cache.keys()
 
 
+def test_lru_cache_missing_getitem_does_not_leave_phantom_key():
+    cache = LRUCache(2)
+    cache['a'] = 1
+    cache['b'] = 2
+
+    with pytest.raises(KeyError):
+        cache['missing']
+
+    assert 'missing' not in cache.lastUsed
+    cache['c'] = 3
+    assert len(cache) == 2
+    assert 'a' not in cache
+    assert cache['b'] == 2
+    assert cache['c'] == 3
+
+
+def test_lru_cache_setdefault_enforces_capacity():
+    cache = LRUCache(2)
+    assert cache.setdefault('a', 1) == 1
+    assert cache.setdefault('b', 2) == 2
+    assert cache.setdefault('b', 99) == 2
+
+    assert cache.setdefault('c', 3) == 3
+    assert len(cache) == 2
+    assert 'a' not in cache
+    assert cache.setdefault('a', 4) == 4
+    assert len(cache) == 2
+
+
 def test_is_latin_alpha():
     assert is_latin_alpha(string.ascii_lowercase)
 
