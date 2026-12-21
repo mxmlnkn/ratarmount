@@ -191,7 +191,12 @@ jobs:
             python3 -m ratarmount README.md || [ $? != 139 ]
             uv pip uninstall --system "$module"
         done
-        uv pip install --upgrade 'git+https://github.com/mxmlnkn/indexed_bzip2.git@master#egginfo=rapidgzip&subdirectory=python/rapidgzip'
+        if python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)'; then
+            uv pip install --upgrade 'git+https://github.com/mxmlnkn/indexed_bzip2.git@master#egginfo=rapidgzip&subdirectory=python/rapidgzip'
+        else
+            # rapidgzip main raised its minimum Python version to 3.11 after the 0.17.0 release.
+            uv pip install --upgrade rapidgzip
+        fi
 
     - name: Test Installation From Tarball
       run: |
