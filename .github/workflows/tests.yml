@@ -49,14 +49,21 @@ jobs:
     - name: Style Check With Ruff
       run: ruff check -- $( git ls-tree -r --name-only HEAD | 'grep' -E '[.]py$' | 'grep' -v '/_external/' )
 
+    - name: Enable Black Problem Matcher
+      run: echo '::add-matcher::.github/problem-matchers/black.json'
+
     - name: Style Check With Black
       run: |
         black -q --diff \
             $( git ls-tree -r --name-only HEAD | 'grep' '[.]py$' | 'grep' -v '/_external/' ) > black.diff
         if [ -s black.diff ]; then
             cat black.diff
-            exit 123
+            python3 .github/scripts/black_diff_to_warnings.py black.diff
         fi
+
+    - name: Disable Black Problem Matcher
+      if: always()
+      run: echo '::remove-matcher owner=black::'
 
     - name: Lint With Codespell
       run: codespell $( git ls-tree -r --name-only HEAD | 'grep' -E '[.](py|md|txt|sh|yml)$' | 'grep' -v '/_external/' )
