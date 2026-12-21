@@ -19,9 +19,26 @@ from ratarmountcore.utils import (
     is_latin_digit,
     is_latin_hex_alpha,
     is_random,
+    redact_url,
 )
 
 pytestmark = pytest.mark.order(0)
+
+
+def test_redact_url():
+    assert redact_url("ftp://user:pass@host/index.sqlite") == "ftp://***@host/index.sqlite"
+    assert redact_url("see ftp://user:pass@host/a and sftp://user@host/b") == (
+        "see ftp://***@host/a and sftp://***@host/b"
+    )
+    assert redact_url("/plain/path/index.sqlite") == "/plain/path/index.sqlite"
+    assert redact_url("https://host/index.sqlite") == "https://host/index.sqlite"
+    assert redact_url("ftp://user:pa@ss@host/index.sqlite") == "ftp://***@host/index.sqlite"
+    assert redact_url("https://user:p@ss@word@host/index.sqlite") == "https://***@host/index.sqlite"
+    assert redact_url("https://host/a@b") == "https://host/a@b"
+    assert redact_url("https://host?x=a@b") == "https://host"
+    assert redact_url("https://host#x=a@b") == "https://host"
+    assert redact_url("https://host/archive.tar?X-Amz-Signature=SECRET") == "https://host/archive.tar"
+    assert redact_url("https://user:pw@host/a?token=SECRET#fragment") == "https://***@host/a"
 
 
 def test_ceil_div():
