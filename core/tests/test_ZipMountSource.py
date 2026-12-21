@@ -156,11 +156,11 @@ def benchmark_fast_zipfile_decryption():
             archive.setpassword(password.encode())
             assert set(archive.namelist()) == set(files.keys())
 
-            t0 = time.time()
+            t0 = time.monotonic()
             for name, contents in files.items():
                 with archive.open(name, "r") as file:
                     assert file.read() == contents
-            t1 = time.time()
+            t1 = time.monotonic()
             duration = t1 - t0
 
             # On my local system: 6.2 s with Python, 0.1 s with this fix, with fix and pytest: 1.1 s !?
@@ -175,11 +175,11 @@ def benchmark_fast_decryption():
         archive_path = Path(folder) / "archive.zip"
         files = create_encrypted_test_file(archive_path)
         with ZipMountSource(archive_path, passwords=[password.encode()]) as mountSource:
-            t0 = time.time()
+            t0 = time.monotonic()
             for name, contents in files.items():
                 with mountSource.open(mountSource.lookup(name)) as file:
                     assert file.read() == contents
-            t1 = time.time()
+            t1 = time.monotonic()
             duration = t1 - t0
 
             # On my local system: 6.2 s with Python, 0.1 s with this fix

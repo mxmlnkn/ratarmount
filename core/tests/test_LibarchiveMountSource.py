@@ -211,13 +211,13 @@ class TestLibarchiveMountSource:
     @staticmethod
     def create_large_file(tarPath, compression, fileCount):
         # I have committed the resulting bz2 file to save test time.
-        t0 = time.time()
+        t0 = time.monotonic()
         create_file = TestLibarchiveMountSource._create_file
         with tarfile.open(name=tarPath, mode='w:' + compression) as tarFile:
             for i in range(fileCount):
                 create_file(tarFile, name=str(i), contents=str(i % 10))
                 if i % 50_000 == 0:
-                    print(f"Added {i} out of {fileCount} files to .tar.{compression} in {time.time() - t0:.3f} s")
+                    print(f"Added {i} out of {fileCount} files to .tar.{compression} in {time.monotonic() - t0:.3f} s")
 
         # contents = str(i)
         #   300k files for bz2 takes ~13 s and the resulting file is 986 KiB
@@ -232,11 +232,11 @@ class TestLibarchiveMountSource:
 
     @staticmethod
     def _test_large_file(path):
-        t0 = time.time()
+        t0 = time.monotonic()
         fileCount = 0
         with LibarchiveMountSource(path) as mountSource:
-            t1 = time.time()
-            print(f"Opening {path} took {time.time() - t0:.3f} s")  # ~5 s
+            t1 = time.monotonic()
+            print(f"Opening {path} took {time.monotonic() - t0:.3f} s")  # ~5 s
             # In the worst case, reading all files can take 300k * 5s / 2 = ~9 days.
             # In the best case, it should take roughly 5s, same as when iterating over the archive in order.
             # The worst case happens if:
@@ -245,7 +245,7 @@ class TestLibarchiveMountSource:
             #  - Each file open reads the archive from the beginning instead of reusing the current libarchive handle.
             entries = mountSource.list('/')
             assert isinstance(entries, dict)
-            t2 = time.time()
+            t2 = time.monotonic()
             print(f"Listing all {len(entries)} files took {t2 - t1:.3f} s")  # ~2 s
 
             fileCount = 0
@@ -259,9 +259,9 @@ class TestLibarchiveMountSource:
 
                 # Depends on the system, but accounting for 10 times slower systems should be a good margin.
                 # And we are still FAR off from the worst case time that should not happen.
-                assert time.time() - t2 < 360
+                assert time.monotonic() - t2 < 360
 
-            print(f"Reading all {fileCount} files took {time.time() - t2:.3f} s")  # 36 s on my system
+            print(f"Reading all {fileCount} files took {time.monotonic() - t2:.3f} s")  # 36 s on my system
 
             # Test seeking back for good measure
             fileName = '2'

@@ -109,7 +109,7 @@ class RunRatarmount:
             sys.stderr.seek(oldPosition)
 
     def wait_for_mount_point(self):
-        t0 = time.time()
+        t0 = time.monotonic()
         while True:
             if os.path.ismount(self.mountPoint):
                 break
@@ -122,7 +122,7 @@ class RunRatarmount:
                     "\n===== stderr =====\n" + self.get_stderr() + "\n===== stdout =====\n" + self.get_stdout()
                 )
 
-            if time.time() - t0 > self.timeout:
+            if time.monotonic() - t0 > self.timeout:
                 mount_list = "<Unable to run mount command>"
                 try:
                     mount_list = subprocess.run("mount", capture_output=True, check=True).stdout.decode()
@@ -144,11 +144,11 @@ class RunRatarmount:
 
         ratarmountcli(['-u', self.mountPoint])
 
-        t0 = time.time()
+        t0 = time.monotonic()
         while True:
             if not os.path.ismount(self.mountPoint):
                 break
-            if time.time() - t0 > self.timeout:
+            if time.monotonic() - t0 > self.timeout:
                 raise RuntimeError("Unmounting did not finish in time!")
             time.sleep(0.1)
 
