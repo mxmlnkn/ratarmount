@@ -9,8 +9,19 @@ from ratarmountcore.compressions import COMPRESSION_FORMATS, find_available_back
 
 
 def find_test_file(relativePathOrName):
-    for i in range(3):
-        path = os.path.sep.join([".."] * i + ["tests", relativePathOrName])
+    if os.path.isabs(relativePathOrName):
+        return relativePathOrName
+
+    # Resolve against the repository root so that tests do not depend on the current working directory,
+    # which may be changed temporarily by other tests or while inspecting a mounted filesystem.
+    repositoryRoot = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    candidates = [
+        # Some callers pass paths already prefixed with "tests/".
+        os.path.join(repositoryRoot, relativePathOrName),
+        os.path.join(repositoryRoot, "tests", relativePathOrName),
+    ]
+    candidates.extend(os.path.sep.join([".."] * i + ["tests", relativePathOrName]) for i in range(3))
+    for path in candidates:
         if os.path.exists(path):
             return path
     return relativePathOrName
