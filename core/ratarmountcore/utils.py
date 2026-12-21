@@ -10,6 +10,7 @@ import math
 import os
 import pathlib
 import platform
+import re
 import stat
 import string
 import sys
@@ -362,6 +363,15 @@ def determine_recursion_depth(recursive: bool = False, recursionDepth: Optional[
     result in no recursion.
     """
     return (sys.maxsize if recursive else 0) if recursionDepth is None else recursionDepth
+
+
+def redact_url(text: str) -> str:
+    """Remove userinfo and query or fragment from any URL contained in the given text."""
+    # Match up to the last '@' of the authority so that unencoded '@' in a password does not leak its tail.
+    # The authority ends before '?' and '#', which may themselves contain a harmless '@'.
+    text = re.sub(r'://[^/\s?#]*@', '://***@', text)
+    # Signed URL tokens are commonly passed in query parameters or fragments.
+    return re.sub(r'(://[^\s?#]*)[?#][^\s]*', r'\1', text)
 
 
 def compute_entropy(data: bytes) -> float:

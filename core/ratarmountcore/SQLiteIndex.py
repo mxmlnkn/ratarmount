@@ -44,6 +44,7 @@ from .utils import (
     ensure_writable_path,
     find_module_version,
     get_xdg_cache_home,
+    redact_url,
     unchecked_remove,
 )
 from .version import __version__
@@ -386,7 +387,7 @@ class SQLiteIndex:
         if not self.index_is_loaded():
             raise InvalidIndexError(
                 "Could not find any existing index or writable location for an index in "
-                + str(self.possibleIndexFilePaths)
+                + redact_url(str(self.possibleIndexFilePaths))
             )
 
     def __enter__(self):
@@ -644,14 +645,15 @@ class SQLiteIndex:
         indexFilePath = indexFilePath or ':memory:'
 
         if logger.isEnabledFor(logging.WARNING):
-            print("Creating new SQLite index database at", indexFilePath)
+            print("Creating new SQLite index database at", redact_url(indexFilePath))
 
         sqlConnection = SQLiteIndex._open_sql_db(indexFilePath)
         tables = get_sqlite_tables(sqlConnection)
         conflicting_tables = sorted({"files", "filestmp", "parentfolders", "xattrs"}.intersection(tables))
         if conflicting_tables:
             raise InvalidIndexError(
-                f"The index file {indexFilePath} already contains tables ({', '.join(conflicting_tables)}) that would "
+                f"The index file {redact_url(indexFilePath)} already contains tables "
+                f"({', '.join(conflicting_tables)}) that would "
                 "conflict with our database schema. Please specify --recreate-index to overwrite the existing database."
             )
 
@@ -672,8 +674,8 @@ class SQLiteIndex:
         self.readOnly = True
 
     def _reload_index_on_disk(self):
-        logger.info("Try to reopen SQLite database on disk at: %s", self.indexFilePath)
-        logger.info("other index paths: %s", self.possibleIndexFilePaths)
+        logger.info("Try to reopen SQLite database on disk at: %s", redact_url(str(self.indexFilePath)))
+        logger.info("other index paths: %s", redact_url(str(self.possibleIndexFilePaths)))
         if not self.indexFilePath or self.indexFilePath != ':memory:' or not self.sqlConnection:
             return
 
@@ -681,12 +683,19 @@ class SQLiteIndex:
         self.preferMemory = False
         self.open_writable()
         if oldIndexFilePath == self.indexFilePath:
-            logger.info("Tried to write the database to disk but found no other path than: %s", self.indexFilePath)
+            logger.info(
+                "Tried to write the database to disk but found no other path than: %s",
+                redact_url(str(self.indexFilePath)),
+            )
             self.sqlConnection.close()
             self.indexFilePath, self.sqlConnection = oldIndexFilePath, oldSqlConnection
             return
 
-        logger.debug("Back up database from %s -> %s", oldIndexFilePath, self.indexFilePath)
+        logger.debug(
+            "Back up database from %s -> %s",
+            redact_url(str(oldIndexFilePath)),
+            redact_url(str(self.indexFilePath)),
+        )
         oldSqlConnection.commit()
         oldSqlConnection.backup(self.sqlConnection)
         oldSqlConnection.close()
@@ -1163,8 +1172,8 @@ class SQLiteIndex:
             except Exception as exception:
                 logger.warning(
                     "Failed to remove temporarily downloaded and/or extracted index file at: %s because of: %s",
-                    self.indexFilePath,
-                    exception,
+                    redact_url(str(self.indexFilePath)),
+                    redact_url(str(exception)),
                     exc_info=logger.isEnabledFor(logging.DEBUG),
                 )
 
@@ -1214,7 +1223,7 @@ class SQLiteIndex:
                     if compression in info.formats
                 ]
                 raise CompressionError(
-                    f"Cannot open a {compression} compressed index file {indexFilePath} "
+                    f"Cannot open a {compression} compressed index file {redact_url(indexFilePath)} "
                     f"without any of these packages: {packages}"
                 )
 
@@ -1328,9 +1337,9 @@ class SQLiteIndex:
                 pass
 
         if logger.isEnabledFor(logging.WARNING):
-            message = "Successfully loaded offset dictionary from " + str(indexFilePath)
+            message = "Successfully loaded offset dictionary from " + redact_url(str(indexFilePath))
             if temporaryIndexFilePath != indexFilePath:
-                message += " temporarily downloaded/decompressed into: " + str(temporaryIndexFilePath)
+                message += " temporarily downloaded/decompressed into: " + redact_url(str(temporaryIndexFilePath))
             print(message)
 
         self._set_index_file_path(temporaryIndexFilePath)
@@ -1352,8 +1361,8 @@ class SQLiteIndex:
         except Exception as exception:
             logger.warning(
                 "Could not load file: %s because of: %s",
-                indexFilePath,
-                exception,
+                redact_url(indexFilePath),
+                redact_url(str(exception)),
                 exc_info=logger.isEnabledFor(logging.DEBUG),
             )
             logger.warning("Some likely reasons for not being able to load the index file:")
@@ -1377,7 +1386,7 @@ class SQLiteIndex:
             except OSError:
                 logger.warning(
                     "Failed to remove corrupted old cached index file: %s",
-                    indexFilePath,
+                    redact_url(indexFilePath),
                     exc_info=logger.isEnabledFor(logging.DEBUG),
                 )
 

@@ -10,6 +10,7 @@ import ssl
 import subprocess
 import sys
 import threading
+import types
 from pathlib import Path
 
 import pytest
@@ -17,10 +18,16 @@ from helpers import change_working_directory, find_test_file
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from ratarmountcore.mountsource.factory import _webdav_transport_protocol, open_mount_source
+from ratarmountcore.mountsource import factory
+from ratarmountcore.mountsource.archives import ArchiveBackendInfo
+from ratarmountcore.mountsource.factory import (
+    _webdav_transport_protocol,
+    open_mount_source,
+    try_open_url,
+)
 from ratarmountcore.mountsource.formats.tar import SQLiteIndexedTar
 from ratarmountcore.mountsource.formats.zip import ZipMountSource
-from ratarmountcore.utils import RatarmountError
+from ratarmountcore.utils import RatarmountError, redact_url
 
 
 @pytest.mark.order(-1)
@@ -169,6 +176,69 @@ class TestOpenMountSource:
             assert indexPath.exists()
 
         indexPath.unlink()
+
+
+class TestUrlRedaction:
+    @staticmethod
+    def test_redacts_credentials():
+        assert redact_url("ftp://user:secret@host/path") == "ftp://***@host/path"
+        assert redact_url("sftp://user@host/path") == "sftp://***@host/path"
+        assert redact_url("https://host/path") == "https://host/path"
+        assert redact_url("ftp://user:pa@ss@host/path") == "ftp://***@host/path"
+
+    @staticmethod
+    def test_try_open_url_does_not_log_password(caplog):
+        with caplog.at_level(logging.DEBUG):
+            assert try_open_url("file://user:secret@/tmp/example") == "user:secret@/tmp/example"
+        assert "secret" not in caplog.text
+
+    @staticmethod
+    def test_missing_file_url_error_is_redacted(tmp_path):
+        with pytest.raises(RatarmountError, match="does not exist") as error:
+            open_mount_source(f"file://user:secret@{tmp_path}/missing.tar")
+        assert "secret" not in str(error.value)
+        assert "missing.tar" in str(error.value)
+
+    @staticmethod
+    def test_unrecognized_format_error_is_redacted(tmp_path, monkeypatch):
+        path = tmp_path / "sample.bin"
+        path.write_bytes(b"not an archive")
+        monkeypatch.setattr(factory, "try_open_url", lambda _url: str(path))
+        monkeypatch.setitem(
+            factory.ARCHIVE_BACKENDS,
+            "noop",
+            ArchiveBackendInfo(lambda *_args, **_kwargs: None, set(), []),
+        )
+
+        with pytest.raises(RatarmountError, match="unrecognized format") as error:
+            open_mount_source("file://user:secret@host/sample.bin", prioritizedBackends=["noop"])
+
+        assert "secret" not in str(error.value)
+
+    @staticmethod
+    def test_missing_remote_path_error_is_redacted(monkeypatch):
+        class FakeHTTPFileSystem:
+            pass
+
+        class FakeFileSystem:
+            @staticmethod
+            def isdir(path):
+                return False
+
+            @staticmethod
+            def exists(path):
+                return False
+
+        fakeFsspec = types.SimpleNamespace(
+            url_to_fs=lambda url: (FakeFileSystem(), "/path"),
+            implementations=types.SimpleNamespace(http=types.SimpleNamespace(HTTPFileSystem=FakeHTTPFileSystem)),
+        )
+        monkeypatch.setattr(factory, "fsspec", fakeFsspec)
+
+        with pytest.raises(RatarmountError, match="does not exist") as error:
+            try_open_url("memory://user:secret@host/path")
+        assert "secret" not in str(error.value)
+        assert "host" in str(error.value)
 
 
 class TestWebDAVTransportProtocol:

@@ -10,7 +10,7 @@ from typing import Any
 from ratarmountcore.compressions import COMPRESSION_BACKENDS, check_for_split_file_in_folder
 from ratarmountcore.formats import FileFormatID, detect_formats
 from ratarmountcore.mountsource.archives import ARCHIVE_BACKENDS
-from ratarmountcore.utils import determine_recursion_depth, is_random
+from ratarmountcore.utils import determine_recursion_depth, is_random, redact_url
 
 try:
     import fsspec
@@ -35,7 +35,7 @@ def check_input_file_type(path: str) -> str:
             raise argparse.ArgumentTypeError("Detected an URI, but fsspec was not found. Try: pip install fsspec.")
         if not all(protocol in fsspec.available_protocols() for protocol in splitURI[0].split('::')):
             raise argparse.ArgumentTypeError(
-                f"URI: {path} uses an unknown protocol. Protocols known by fsspec are: "
+                f"URI: {redact_url(path)} uses an unknown protocol. Protocols known by fsspec are: "
                 + ', '.join(fsspec.available_protocols())
             )
         return path

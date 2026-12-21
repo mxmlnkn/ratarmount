@@ -17,7 +17,7 @@ from typing import IO, Union
 from ratarmountcore.compressions import COMPRESSION_BACKENDS, check_for_split_file_in_folder
 from ratarmountcore.formats import FILE_FORMATS, FileFormatID, might_be_format
 from ratarmountcore.StenciledFile import JoinedFileFromFactory
-from ratarmountcore.utils import CompressionError, RatarmountError
+from ratarmountcore.utils import CompressionError, RatarmountError, redact_url
 
 from . import MountSource
 from .archives import ARCHIVE_BACKENDS
@@ -94,7 +94,8 @@ def _open_git_mount_source(url: str) -> Union[MountSource, IO[bytes], str]:
         fileInfo = mountSource.lookup(pathInsideRepository)
         if not fileInfo:
             raise RatarmountError(
-                f"The path {pathInsideRepository} in the git repository specified via '{url}' does not exist!"
+                f"The path {pathInsideRepository} in the git repository specified via '{redact_url(url)}' "
+                "does not exist!"
             )
 
         if stat.S_ISDIR(fileInfo.mode):
@@ -124,7 +125,7 @@ def _open_sshfs_mount_source(url: str) -> Union[MountSource, IO[bytes], str]:
         path = "."
 
     if not fs.exists(path):
-        raise RatarmountError(f"Cannot open URL: {url} because the remote path: {path} does not exist!")
+        raise RatarmountError(f"Cannot open URL: {redact_url(url)} because the remote path: {path} does not exist!")
     # Note that the resulting file object has a .fs member for correct lifetime tracking.
     return fs.open(path) if fs.isfile(path) else FSSpecMountSource(fs, path)
 
@@ -166,9 +167,9 @@ def try_open_url(url) -> Union[MountSource, IO[bytes], str]:
     splitURI = url.split('://', 1)
     protocol = splitURI[0] if len(splitURI) > 1 else ''
     if not protocol:
-        raise RatarmountError(f"Expected to be called with URL containing :// but got: {url}")
+        raise RatarmountError(f"Expected to be called with URL containing :// but got: {redact_url(url)}")
 
-    logger.debug("Try to open URL: %s", url)
+    logger.debug("Try to open URL: %s", redact_url(url))
 
     if protocol == 'file':
         return splitURI[1]
@@ -242,7 +243,7 @@ def try_open_url(url) -> Union[MountSource, IO[bytes], str]:
         url_to_fs = fsspec.url_to_fs if hasattr(fsspec, 'url_to_fs') else fsspec.core.url_to_fs
         fileSystem, path = url_to_fs(url)
 
-    logger.debug("Opened filesystem: %s", fileSystem)
+    logger.debug("Opened filesystem: %s", redact_url(str(fileSystem)))
 
     # Note that http:// URLs are always files. Folders are only regex-parsed HTML files!
     # By checking with isdir instead of isfile, we give isdir a higher precedence.
@@ -256,7 +257,7 @@ def try_open_url(url) -> Union[MountSource, IO[bytes], str]:
         return FSSpecMountSource(fileSystem, path)
 
     if not fileSystem.exists(path):
-        raise RatarmountError(f"Opening URL {url} failed because path {path} does not exist on remote!")
+        raise RatarmountError(f"Opening URL {redact_url(url)} failed because path {path} does not exist on remote!")
 
     # This open call can fail with FileNotFoundError, IsADirectoryError, and probably others.
     result = fileSystem.open(path)  # pylint: disable=no-member
@@ -298,6 +299,7 @@ def find_backends_by_extension(fileName: str) -> list[str]:
 
 
 def open_mount_source(fileOrPath: Union[str, IO[bytes], os.PathLike], **options) -> MountSource:
+    displayPath = redact_url(str(fileOrPath))
     if isinstance(fileOrPath, str) and '://' in fileOrPath:
         openedURL = try_open_url(fileOrPath)
 
@@ -308,7 +310,7 @@ def open_mount_source(fileOrPath: Union[str, IO[bytes], os.PathLike], **options)
         # Add tarFileName argument so that mounting a TAR file via SSH can create a properly named index
         # file inside ~/.cache/ratarmount.
         if not isinstance(openedURL, str) and 'tarFileName' not in options:
-            options['tarFileName'] = fileOrPath
+            options['tarFileName'] = redact_url(fileOrPath)
 
         fileOrPath = openedURL
 
@@ -317,7 +319,7 @@ def open_mount_source(fileOrPath: Union[str, IO[bytes], os.PathLike], **options)
     if isinstance(fileOrPath, (str, os.PathLike)):
         path = Path(fileOrPath)
         if not path.exists():
-            raise RatarmountError(f"Mount source does not exist: {fileOrPath!s}")
+            raise RatarmountError(f"Mount source does not exist: {displayPath}")
 
         if path.is_dir():
             folderPath = '.' if str(fileOrPath) == '.' else path.resolve()
@@ -400,4 +402,4 @@ def open_mount_source(fileOrPath: Union[str, IO[bytes], os.PathLike], **options)
     if joinedFileName and not isinstance(fileOrPath, (str, os.PathLike)):
         return SingleFileMountSource(joinedFileName, fileOrPath)
 
-    raise CompressionError(f"Archive to open ({fileOrPath!s}) has unrecognized format!")
+    raise CompressionError(f"Archive to open ({displayPath}) has unrecognized format!")
