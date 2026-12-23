@@ -8,7 +8,7 @@ import struct
 import tarfile
 import threading
 from pathlib import Path
-from typing import IO, Optional, Union, cast
+from typing import IO, Any, Optional, Union, cast
 
 from ratarmountcore.mountsource import FileInfo, MountSource
 from ratarmountcore.mountsource.SQLiteIndexMountSource import SQLiteIndexMountSource
@@ -218,7 +218,7 @@ class ARMountSource(SQLiteIndexMountSource):
         self.fileObject = open(fileOrPath, 'rb') if isinstance(fileOrPath, str) else fileOrPath
         self.isFileObject = not isinstance(fileOrPath, str)
 
-        indexOptions = {
+        indexOptions: dict[str, Any] = {
             'archiveFilePath': fileOrPath if isinstance(fileOrPath, str) else None,
             'backendName': 'ARMountSource',
         }

@@ -6,7 +6,7 @@ import sys
 import time
 import zipfile
 from pathlib import Path
-from typing import IO, Optional, Union
+from typing import IO, Any, Optional, Union
 
 from ratarmountcore.mountsource import FileInfo, MountSource
 from ratarmountcore.mountsource.SQLiteIndexMountSource import SQLiteIndexMountSource
@@ -39,7 +39,7 @@ class ZipMountSource(SQLiteIndexMountSource):
         ZipMountSource._find_password(self.fileObject, options.get("passwords", []))
         self.files = {info.header_offset: info for info in self.fileObject.infolist()}
 
-        indexOptions = {
+        indexOptions: dict[str, Any] = {
             'archiveFilePath': fileOrPath if isinstance(fileOrPath, str) else None,
             'backendName': 'ZipMountSource',
         }

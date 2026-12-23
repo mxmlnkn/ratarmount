@@ -10,7 +10,7 @@ import stat
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import IO, Callable, Optional, Union, cast
+from typing import IO, Any, Callable, Optional, Union, cast
 
 from ratarmountcore.compressions import COMPRESSION_BACKENDS
 from ratarmountcore.formats import FILE_FORMATS
@@ -530,7 +530,7 @@ class LibarchiveMountSource(SQLiteIndexMountSource):
         #    Older versions would simply show the wrong folder hierarchy and return Input/Output error on file access.
         #  - Seeking to a file takes on average half as much time as creating the index. I.e., the overhead for
         #    creating the index feels relatively insignificant assuming that more than 2 files are accessed.
-        indexOptions = {
+        indexOptions: dict[str, Any] = {
             'indexFilePath': ':memory:',
             'archiveFilePath': fileOrPath if isinstance(fileOrPath, str) else None,
             'backendName': 'LibarchiveMountSource',

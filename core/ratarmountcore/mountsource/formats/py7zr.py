@@ -3,7 +3,7 @@ import logging
 import stat
 import sys
 from pathlib import Path
-from typing import IO, Optional, Union
+from typing import IO, Any, Optional, Union
 
 from ratarmountcore.formats import FileFormatID, replace_format_check
 from ratarmountcore.mountsource import FileInfo, MountSource
@@ -102,7 +102,7 @@ class Py7zrMountSource(SQLiteIndexMountSource):
         #  - I have no idea what ID to write into 'offset' or 'offsetheader'. The "ID" for the py7zr interface
         #    is the "filename" (path). Storing a string in the int 'offset' column is not a good idea.
         #  - The py7zr interface seems to lack a way to query information about symbolic links.
-        indexOptions = {
+        indexOptions: dict[str, Any] = {
             'indexFilePath': ':memory:',
             'archiveFilePath': fileOrPath if isinstance(fileOrPath, str) else None,
             'backendName': 'Py7zrMountSource',

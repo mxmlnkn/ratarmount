@@ -15,7 +15,7 @@ import urllib.parse
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import IO, Optional, Union
+from typing import IO, Any, Optional, Union
 
 from ratarmountcore.formats import is_html_file
 from ratarmountcore.mountsource.MountSource import FileInfo
@@ -441,7 +441,7 @@ class HTMLMountSource(SQLiteIndexMountSource):
             else io.TextIOWrapper(fileOrPath, encoding=encoding)
         )
 
-        indexOptions = {
+        indexOptions: dict[str, Any] = {
             'archiveFilePath': fileOrPath if isinstance(fileOrPath, str) else None,
             'backendName': 'HTMLMountSource',
             'encoding': encoding,

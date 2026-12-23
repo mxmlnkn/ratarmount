@@ -7,7 +7,7 @@ import struct
 import threading
 import time
 from pathlib import Path
-from typing import IO, Optional, Union
+from typing import IO, Any, Optional, Union
 
 from ratarmountcore.formats import FileFormatID, might_be_format
 from ratarmountcore.mountsource.MountSource import FileInfo
@@ -492,7 +492,7 @@ class OGGMountSource(SQLiteIndexMountSource):
 
         self.mtime = os.stat(fileOrPath).st_mtime if isinstance(fileOrPath, str) else time.time()
 
-        indexOptions = {
+        indexOptions: dict[str, Any] = {
             'archiveFilePath': fileOrPath if isinstance(fileOrPath, str) else None,
             'backendName': 'OGGMountSource',
         }

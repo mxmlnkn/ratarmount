@@ -408,7 +408,7 @@ class SquashFSMountSource(SQLiteIndexMountSource):
         self.rawFileObject = file
         self.image = SquashFSImage(self.rawFileObject, offset=offset)
 
-        indexOptions = {
+        indexOptions: dict[str, Any] = {
             'archiveFilePath': fileOrPath if isinstance(fileOrPath, str) else None,
             'backendName': 'SquashFSMountSource',
         }
