@@ -153,7 +153,7 @@ class PDFMountSource(SQLiteIndexMountSource):
 
         # Force indexes in memory because images sizes are probably not reproducible as
         # they are compressed to PNG on demand.
-        indexOptions = {
+        indexOptions: dict[str, Any] = {
             'indexFilePath': ':memory:',
             'archiveFilePath': fileOrPath if isinstance(fileOrPath, str) else None,
             'backendName': 'PDFMountSource',

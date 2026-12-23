@@ -79,7 +79,7 @@ class ASARMountSource(SQLiteIndexMountSource):
                 f"Failed to read the full ASAR header sized {self._headerSize} from offset {self._headerOffset}!"
             )
 
-        indexOptions = {
+        indexOptions: dict[str, Any] = {
             'archiveFilePath': fileOrPath if isinstance(fileOrPath, str) else None,
             'backendName': 'ASARMountSource',
         }

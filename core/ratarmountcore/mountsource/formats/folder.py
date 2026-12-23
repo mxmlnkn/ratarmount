@@ -201,7 +201,7 @@ class IndexedFolderMountSource(SQLiteIndexMountSource):
     def __init__(self, path: Union[str, os.PathLike], **options) -> None:
         self.root = str(path)
         self._statfs = FolderMountSource._get_statfs_for_folder(self.root)
-        indexOptions = {
+        indexOptions: dict[str, Any] = {
             'archiveFilePath': self.root,
             'backendName': 'IndexedFolderMountSource',
             # IndexedFolderMountSource is only used if forceFolderIndex is true.

@@ -679,7 +679,7 @@ class SQLiteIndexedTar(SQLiteIndexMountSource):
                 self.tarFileName,
             )
 
-        indexOptions = {
+        indexOptions: dict[str, Any] = {
             'archiveFilePath': self.tarFileName if not self.isFileObject or self._fileNameIsURL else None,
             'backendName': 'SQLiteIndexedTar',
             'ignoreCurrentFolder': self.isFileObject and self._fileNameIsURL,
