@@ -4,8 +4,10 @@
 import hashlib
 import io
 import os
+import stat
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 from pathlib import Path
@@ -567,3 +569,46 @@ def test_fusemount_self_bind_uses_factory_for_force_index(tmp_path):
         assert isinstance(fuseMount.selfBindMount, IndexedFolderMountSource)
 
     assert indexPath.exists()
+
+
+def test_fusemount_readdir_reuses_cached_directory_modes(tmp_path):
+    archivePath = tmp_path / "archive.tar"
+    with tarfile.open(archivePath, "w") as archive:
+        folderInfo = tarfile.TarInfo("folder")
+        folderInfo.type = tarfile.DIRTYPE
+        folderInfo.mode = 0o755
+        folderInfo.mtime = 0
+        archive.addfile(folderInfo)
+        fileInfo = tarfile.TarInfo("folder/file")
+        fileInfo.size = 0
+        fileInfo.mode = 0o644
+        fileInfo.mtime = 0
+        archive.addfile(fileInfo, io.BytesIO(b""))
+
+    with FuseMount(
+        pathToMount=str(archivePath),
+        mountPoint=str(tmp_path / "mount"),
+        indexFilePath=str(tmp_path / "index.sqlite"),
+    ) as fuseMount:
+        assert fuseMount._directoryModeCacheEnabled
+        rootMode = fuseMount.getattr("/")["st_mode"]
+        folderMode = fuseMount.getattr("/folder")["st_mode"]
+        assert stat.S_ISDIR(rootMode)
+        assert stat.S_ISDIR(folderMode)
+
+        lookups = []
+        originalLookup = fuseMount._lookup
+
+        def counting_lookup(path):
+            lookups.append(path)
+            return originalLookup(path)
+
+        fuseMount._lookup = counting_lookup  # type: ignore[method-assign]
+        entries = {entry[0]: entry[1] for entry in fuseMount.readdir("/folder", 0)}
+        assert entries["."] == folderMode
+        assert entries[".."] == rootMode
+        assert entries["file"] == stat.S_IFREG | 0o644
+        assert not lookups
+
+        assert fuseMount.readdir("/folder", 0) is not None
+        assert not lookups

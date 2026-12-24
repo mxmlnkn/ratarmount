@@ -4,9 +4,11 @@ import errno
 import io
 import logging
 import os
+import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -110,6 +112,7 @@ class FuseMount(fuse.Operations):
     # because reads have a relative large overhead because of the fusepy, libfuse, kernel FUSE, SQLite,
     # ratarmountcore, StenciledFile, and other layers they have to go through.
     MINIMUM_BLOCK_SIZE = 256 * 1024
+    DIRECTORY_MODE_CACHE_SIZE = 1024
 
     use_ns = True
 
@@ -126,6 +129,9 @@ class FuseMount(fuse.Operations):
         # Maps handles to either opened I/O objects or os module file handles for the writeOverlay and the open flags.
         self.openedFiles: dict[int, tuple[int, Union[IO[bytes], int]]] = {}
         self.lastFileHandle: int = 0  # It will be incremented before being returned. It can't hurt to never return 0.
+        self._directoryModeCache: dict[str, int] = {}
+        self._directoryModeCacheLock = threading.Lock()
+        self._directoryModeCacheEnabled = False
 
         self.logFile: Optional[IO[str]] = None
         # Log file location to be used when enableControlInterface is True but self.logFile is not set by the user.
@@ -283,6 +289,15 @@ class FuseMount(fuse.Operations):
 
             self.mknod = self.writeOverlay.mknod
 
+        # Readdir only needs the st_mode of "." and ".." to report their type to FUSE. Looking them up
+        # for every directory doubles or triples the lookup count for deep trees. Cache modes for
+        # immutable, non-overlay mounts where directory types and permissions cannot change.
+        self._directoryModeCacheEnabled = (
+            not self.writeOverlay
+            and not self._enableControlInterface
+            and self._subvolumes is None
+            and self.mountSource.is_immutable()
+        )
         self.mountPointInfo = {'st_mode': 0o40770}
 
         # Create mount point if it does not exist
@@ -709,9 +724,28 @@ class FuseMount(fuse.Operations):
             if self.writeOverlay and self.writeOverlay.root == self.mountPoint:
                 self.writeOverlay.set_folder_descriptor(self.mountPointFd)
 
+    def _remember_directory_mode(self, path: str, mode: int) -> None:
+        if not self._directoryModeCacheEnabled or not stat.S_ISDIR(mode):
+            return
+        with self._directoryModeCacheLock:
+            cache = self._directoryModeCache
+            cache.pop(path, None)
+            cache[path] = mode
+            if len(cache) > FuseMount.DIRECTORY_MODE_CACHE_SIZE:
+                cache.pop(next(iter(cache)))
+
+    def _get_directory_mode(self, path: str) -> int:
+        if self._directoryModeCacheEnabled:
+            with self._directoryModeCacheLock:
+                mode = self._directoryModeCache.get(path)
+            if mode is not None:
+                return mode
+        return self.getattr(path)['st_mode']
+
     @overrides(fuse.Operations)
     def getattr(self, path: str, fh=None) -> dict[str, Any]:
         fileInfo = self._lookup(path)
+        self._remember_directory_mode(path, fileInfo.mode)
         blockSize = FuseMount.MINIMUM_BLOCK_SIZE
         return {
             # dictionary keys: https://pubs.opengroup.org/onlinepubs/007904875/basedefs/sys/stat.h.html
@@ -747,12 +781,13 @@ class FuseMount(fuse.Operations):
         # we only need to return these special directories. FUSE automatically expands these and will not ask
         # for paths like /../foo/./../bar, so we don't need to worry about cleaning such paths
         if isinstance(files, dict):
-            yield '.', self.getattr(path)['st_mode'], 0
+            yield '.', self._get_directory_mode(path), 0
 
             if path == '/':
                 yield '..', self.mountPointInfo['st_mode'], 0
             else:
-                yield '..', self.getattr(path.rsplit('/', 1)[0])['st_mode'], 0
+                parentPath = path.rsplit('/', 1)[0] or '/'
+                yield '..', self._get_directory_mode(parentPath), 0
         else:
             yield '.'
             yield '..'
