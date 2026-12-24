@@ -255,6 +255,8 @@ class SQLiteIndex:
         """
 
         self.sqlConnection: Optional[sqlite3.Connection] = None
+        self._fileTableColumns: Optional[list[str]] = None
+        self._fileTableColumnsConnection: Optional[sqlite3.Connection] = None
         self.archiveFilePath = archiveFilePath
         self._requestedIndexFilePath = indexFilePath
         # Will hold the actually opened valid path to an index file
@@ -825,6 +827,17 @@ class SQLiteIndex:
         # This effect is good to have for inserting rows but not for querying rows.
         return '/' + posixpath.normpath(path if path.startswith('../') else '/' + path).lstrip('/')
 
+    def _get_file_table_columns(self, connection: sqlite3.Connection) -> list[str]:
+        # The schema does not change while a connection is open. Key on the connection object because
+        # reload_index_read_only replaces it with a connection to the same file.
+        if self._fileTableColumns is None or self._fileTableColumnsConnection is not connection:
+            # https://www.sqlite.org/pragma.html#pragma_table_info
+            self._fileTableColumns = [
+                row[0] for row in connection.execute("SELECT name FROM PRAGMA_TABLE_INFO('files');")
+            ]
+            self._fileTableColumnsConnection = connection
+        return self._fileTableColumns
+
     def list(self, path: str) -> Optional[dict[str, FileInfo]]:
         """
         Return a dictionary for the given directory path: { fileName : FileInfo, ... } or None
@@ -858,8 +871,8 @@ class SQLiteIndex:
         # > Dictionaries preserve insertion order. Note that updating a key does not affect the order.
         # > Keys added after deletion are inserted at the end.
 
-        # https://www.sqlite.org/pragma.html#pragma_table_info
-        columns = [row[0] for row in self.get_connection().execute("SELECT name FROM PRAGMA_TABLE_INFO('files');")]
+        connection = self.get_connection()
+        columns = self._get_file_table_columns(connection)
         selected_columns = ['name', 'size', 'mtime', 'mode', 'linkname', 'uid', 'gid', 'offset', 'istar']
         # Both were added in index 0.2.0.
         if 'offsetheader' in columns and 'issparse' in columns:
@@ -890,15 +903,15 @@ class SQLiteIndex:
             )
             # fmt: on
 
-        oldRowFactory = self.get_connection().row_factory
-        self.get_connection().row_factory = row_to_file_info
+        oldRowFactory = connection.row_factory
+        connection.row_factory = row_to_file_info
         directory: dict[str, FileInfo] = dict(
-            self.get_connection().execute(
+            connection.execute(
                 'SELECT ' + ','.join(selected_columns) + ' FROM "files" WHERE "path" == (?) ORDER BY "offsetheader"',
                 (self._query_normpath(path).rstrip('/'),),
             )
         )
-        self.get_connection().row_factory = oldRowFactory
+        connection.row_factory = oldRowFactory
 
         gotResults = bool(directory)
         directory.pop('', None)
