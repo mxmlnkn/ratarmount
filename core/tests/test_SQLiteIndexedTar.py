@@ -404,6 +404,23 @@ class TestSQLiteIndexedTarParallelized:
                     raise e
 
     @staticmethod
+    def test_read_clamps_to_file_size(parallelization, tmp_path):
+        archivePath = tmp_path / 'read-clamp.tar'
+        with tarfile.open(archivePath, 'w') as archive:
+            for name, contents in [('a.txt', b'abc'), ('b.txt', b'defgh')]:
+                info = tarfile.TarInfo(name)
+                info.size = len(contents)
+                archive.addfile(info, io.BytesIO(contents))
+
+        with SQLiteIndexedTar(str(archivePath), writeIndex=False, parallelization=parallelization) as indexedTar:
+            fileInfo = indexedTar.lookup('/a.txt')
+            assert fileInfo
+            assert indexedTar.read(fileInfo, 1024, 0) == b'abc'
+            assert indexedTar.read(fileInfo, 1024, 1) == b'bc'
+            assert indexedTar.read(fileInfo, 1024, 3) == b''
+            assert indexedTar.read(fileInfo, 0, 0) == b''
+
+    @staticmethod
     def test_multithreaded_reading(parallelization, tmpdir):
         tar_path = os.path.join(tmpdir, "archive.tar.gz")
         parallelism = parallelization * 6  # Need a bit more parallelism to trigger bugs easier

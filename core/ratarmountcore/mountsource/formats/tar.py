@@ -1100,6 +1100,10 @@ class SQLiteIndexedTar(SQLiteIndexMountSource):
 
     @overrides(MountSource)
     def read(self, fileInfo: FileInfo, size: int, offset: int) -> bytes:
+        if size == 0 or offset >= fileInfo.size:
+            return b''
+        size = min(size, fileInfo.size - offset)
+
         tarFileInfo = SQLiteIndex.get_index_userdata(fileInfo.userdata)
         if tarFileInfo.issparse:
             with self.open(fileInfo) as file:
