@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../c
 
 from helpers import copy_test_file, copy_test_files
 from ratarmountcore.compressions import libarchive
+from ratarmountcore.mountsource.factory import find_backends_by_extension
 from ratarmountcore.mountsource.formats.folder import IndexedFolderMountSource
 from ratarmountcore.utils import ceil_div
 
@@ -396,6 +397,35 @@ ARCHIVES_TO_TEST_COLLATED = {
     for archive in dict.fromkeys(values[1] for values in ARCHIVES_TO_TEST)
 }
 
+# Libarchive backend differences that keep these archives from matching the paths expected by the generic tests.
+LIBARCHIVE_EXCLUDED_ARCHIVES_TO_TEST = {
+    # libarchive stops reading at the first TAR end-of-archive marker, losing the concatenated archive.
+    "concatenated.tar",
+    # libarchive collapses the duplicate path to the trailing self-hardlink instead of keeping the original file.
+    "file-existing-as-non-link-and-link.tar",
+    "two-self-links-to-existing-file.tar",
+    # GNU incremental TAR headers are not interpreted by libarchive.
+    "absolute-file-incremental.tar",
+    # libarchive consumes the bzip2 and ISO layers at once, exposing bar instead of single-file.iso/bar.
+    "single-file.iso.bz2",
+    # Older libarchive versions (3.7.2) do not consistently expand sparse TAR entries through archive_read_data().
+    "sparse.gnu.tar",
+    "sparse.pax.sparse-0.0.tar",
+    "sparse.pax.sparse-0.1.tar",
+    "sparse.pax.sparse-1.0.tar",
+    "gnu-sparse-files.tar",
+}
+
+# Extension matching also selects compressed EXT4 fixtures for libarchive because of their compression suffix,
+# even though their actual file format belongs to the ext4 backend.
+LIBARCHIVE_BACKEND_ARCHIVES_TO_TEST = {
+    archive: paths
+    for archive, paths in ARCHIVES_TO_TEST_COLLATED.items()
+    if archive not in LIBARCHIVE_EXCLUDED_ARCHIVES_TO_TEST
+    and "ext4" not in archive
+    and "libarchive" in find_backends_by_extension(archive)
+}
+
 # Mounting archives together can be faster than one FUSE mount per archive, but the time to build the mount
 # source grows with the number of archives and can exceed the mount timeout.
 RATARMOUNT_TEST_MOUNT_BATCH_SIZE = max(1, int(os.environ.get('RATARMOUNT_TEST_MOUNT_BATCH_SIZE', '1000')))
@@ -423,6 +453,27 @@ def test_archives_in_subvolumes(tmpdir, parallelization, ignoreZeros):
         for start in range(0, len(archivePaths), RATARMOUNT_TEST_MOUNT_BATCH_SIZE):
             batch_paths = archivePaths[start : start + RATARMOUNT_TEST_MOUNT_BATCH_SIZE]
             _mount_and_verify(tmpdir, batch_paths, parallelization, extra_arguments)
+
+
+@pytest.mark.skipif(libarchive is None, reason="The libarchive backend is not available.")
+@pytest.mark.parametrize("parallelization", [1, 2, 0])
+def test_libarchive_backend_archives_in_subvolumes(tmpdir, parallelization):
+    archive_names = list(LIBARCHIVE_BACKEND_ARCHIVES_TO_TEST)
+    with copy_test_files(archive_names) as archivePaths:
+        assert all(os.path.isfile(path) for path in archivePaths)
+        extra_arguments = ["--ignore-zeros", "--use-backend", "libarchive"]
+        if RATARMOUNT_TEST_MOUNT_BATCH_SIZE > 1:
+            extra_arguments.append("--disable-union-mount")
+
+        for start in range(0, len(archivePaths), RATARMOUNT_TEST_MOUNT_BATCH_SIZE):
+            batch_paths = archivePaths[start : start + RATARMOUNT_TEST_MOUNT_BATCH_SIZE]
+            _mount_and_verify(
+                tmpdir,
+                batch_paths,
+                parallelization,
+                extra_arguments,
+                testPathsPerArchive=LIBARCHIVE_BACKEND_ARCHIVES_TO_TEST,
+            )
 
 
 def _mount_and_verify(tmpdir, archivePaths, parallelization, extraArguments, testPathsPerArchive=None):
