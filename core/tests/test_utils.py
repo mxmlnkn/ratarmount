@@ -1,6 +1,7 @@
 # pylint: disable=wrong-import-position
 # pylint: disable=protected-access
 
+import io
 import os
 import string
 import sys
@@ -15,6 +16,7 @@ from ratarmountcore.utils import (
     LRUCache,
     Prefetcher,
     ceil_div,
+    compute_seek_offset,
     determine_recursion_depth,
     format_number,
     is_latin_alpha,
@@ -25,6 +27,22 @@ from ratarmountcore.utils import (
 )
 
 pytestmark = pytest.mark.order(0)
+
+
+def test_compute_seek_offset():
+    assert compute_seek_offset(10, io.SEEK_SET, 3, 100) == 10
+    assert compute_seek_offset(5, io.SEEK_CUR, 3, 100) == 8
+    assert compute_seek_offset(-5, io.SEEK_END, 3, 100) == 95
+    assert compute_seek_offset(5, io.SEEK_END, 3, lambda: 100) == 105
+    assert compute_seek_offset(5, io.SEEK_CUR, 3, lambda: 100) == 8
+
+    with pytest.raises(ValueError, match='Invalid whence'):
+        compute_seek_offset(0, 42, 3, 100)
+    with pytest.raises(ValueError, match='before the start'):
+        compute_seek_offset(-4, io.SEEK_CUR, 3, 100)
+
+    assert compute_seek_offset(-10, io.SEEK_CUR, 3, 100, clampToRange=True) == 0
+    assert compute_seek_offset(200, io.SEEK_SET, 3, 100, clampToRange=True) == 100
 
 
 def test_redact_url():

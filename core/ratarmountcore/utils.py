@@ -15,7 +15,7 @@ import stat
 import string
 import sys
 import types
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Generic, Optional, TypeVar, Union, get_type_hints
 
@@ -314,6 +314,42 @@ def is_on_slow_drive(filePath: str):
     except Exception:
         pass
     return False
+
+
+def compute_seek_offset(
+    offset: int,
+    whence: int,
+    currentOffset: int,
+    endOffset: Optional[Union[int, Callable[[], int]]] = None,
+    *,
+    clampToRange: bool = False,
+) -> int:
+    """Compute the resulting file offset for a seek operation.
+
+    endOffset may be a callable so that readers with expensive size queries only evaluate it for SEEK_END or
+    when clamping. Without clampToRange, seeking before the start raises ValueError like io.BytesIO.
+    """
+    if whence not in (io.SEEK_SET, io.SEEK_CUR, io.SEEK_END):
+        raise ValueError(f"Invalid whence: {whence}")
+
+    end = 0
+    if endOffset is not None and (whence == io.SEEK_END or clampToRange):
+        end = endOffset() if callable(endOffset) else endOffset
+    elif whence == io.SEEK_END or clampToRange:
+        raise ValueError("Seek calculation requires an end offset for SEEK_END or clamping!")
+
+    if whence == io.SEEK_SET:
+        newOffset = offset
+    elif whence == io.SEEK_CUR:
+        newOffset = currentOffset + offset
+    else:
+        newOffset = end + offset
+
+    if clampToRange:
+        return max(0, min(newOffset, end))
+    if newOffset < 0:
+        raise ValueError("Trying to seek before the start of the file!")
+    return newOffset
 
 
 class FixedRawIOBase(io.RawIOBase):

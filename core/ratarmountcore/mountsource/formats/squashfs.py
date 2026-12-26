@@ -69,7 +69,7 @@ from ratarmountcore.formats import find_squashfs_offset
 from ratarmountcore.mountsource import FileInfo, MountSource
 from ratarmountcore.mountsource.SQLiteIndexMountSource import SQLiteIndexMountSource
 from ratarmountcore.SQLiteIndex import SQLiteIndex
-from ratarmountcore.utils import overrides
+from ratarmountcore.utils import compute_seek_offset, overrides
 
 logger = logging.getLogger(__name__)
 
@@ -254,16 +254,11 @@ class SquashFSFile(io.RawIOBase):
             raise RuntimeError("Closed file cannot be seeked!")
 
         here = self.tell()
-        if whence == io.SEEK_CUR:
-            offset += here
-        elif whence == io.SEEK_END:
-            offset += self._size
-
-        self._offset = max(0, min(offset, self._size))
+        self._offset = compute_seek_offset(offset, whence, here, self._size, clampToRange=True)
         bufferOffset = self._blockIndex * self._block_size
-        if offset < bufferOffset or offset >= bufferOffset + len(self._buffer):
-            self._refill_buffer(offset // self._block_size)  # Updates self._blockIndex!
-        self._bufferIO.seek(offset - self._blockIndex * self._block_size)
+        if self._offset < bufferOffset or self._offset >= bufferOffset + len(self._buffer):
+            self._refill_buffer(self._offset // self._block_size)  # Updates self._blockIndex!
+        self._bufferIO.seek(self._offset - self._blockIndex * self._block_size)
 
         return self.tell()
 

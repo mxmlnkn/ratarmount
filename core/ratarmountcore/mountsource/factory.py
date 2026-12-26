@@ -368,8 +368,20 @@ def open_mount_source(fileOrPath: Union[str, IO[bytes], os.PathLike], **options)
 
             backend = ARCHIVE_BACKENDS[name]
 
-            # Do some file type checks first.
-            if backend.formats and not any(might_be_format(file, fid) for fid in backend.formats):
+            # Do some file type checks first. An unexpected exception in a checker must not escape the
+            # backend trial loop, or it would abort probing instead of being handled like a failed backend.
+            try:
+                matchesFormat = not backend.formats or any(might_be_format(file, fid) for fid in backend.formats)
+            except Exception as exception:
+                logger.debug(
+                    "File format check for backend %s raised an exception, treating it as no match: %s",
+                    name,
+                    exception,
+                    exc_info=logger.isEnabledFor(logging.DEBUG),
+                )
+                matchesFormat = False
+
+            if not matchesFormat:
                 logger.debug(
                     "Skipping archive backend: %s because magic byte check for all formats (%s) failed",
                     name,

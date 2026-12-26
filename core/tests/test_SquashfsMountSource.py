@@ -8,6 +8,8 @@ import os
 import stat
 import struct
 import sys
+import threading
+import types
 
 import pytest
 from helpers import copy_test_file
@@ -15,7 +17,7 @@ from helpers import copy_test_file
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from ratarmountcore.formats import find_squashfs_offset
-from ratarmountcore.mountsource.formats.squashfs import SquashFSMountSource
+from ratarmountcore.mountsource.formats.squashfs import SquashFSFile, SquashFSMountSource
 
 compressionsToTest = []
 if importlib.util.find_spec('PySquashfsImage'):
@@ -26,6 +28,38 @@ if importlib.util.find_spec('PySquashfsImage'):
         compressionsToTest.append('lzo')
     if importlib.util.find_spec('zstandard') is not None:
         compressionsToTest.append('zstd')
+
+
+def test_seek_negative_offset_is_clamped():
+    class FakeImage:
+        _sblk = types.SimpleNamespace(block_size=4)
+        _lock = threading.RLock()
+
+        def _read_block_list(self, start, offset, blocks):
+            return []
+
+    inode = types.SimpleNamespace(
+        data=10,
+        blocks=0,
+        frag_bytes=0,
+        start=0,
+        block_start=0,
+        block_offset=0,
+        fragment=0,
+        offset=0,
+    )
+    file = SquashFSFile(FakeImage(), inode)
+
+    assert file.seek(-1) == 0
+    assert file.tell() == 0
+    assert file.seek(-100) == 0
+    assert file.seek(5) == 5
+    assert file.seek(-100, io.SEEK_CUR) == 0
+    assert file.seek(-100, io.SEEK_END) == 0
+    assert file.seek(5) == 5
+    with pytest.raises(ValueError, match='Invalid whence'):
+        file.seek(0, 42)
+    assert file.tell() == 5
 
 
 class _FakeSquashfsEntry:

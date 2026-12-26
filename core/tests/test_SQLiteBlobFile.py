@@ -7,6 +7,8 @@ import sqlite3
 import sys
 import tempfile
 
+import pytest
+
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from ratarmountcore.SQLiteBlobFile import SQLiteBlobFile, SQLiteBlobsFile
@@ -54,6 +56,20 @@ class TestLambdaReaderFile:
         assert file.seek(0) == 0
         assert file.read() == randomTestData
         assert file.read() == b""
+
+    @staticmethod
+    def test_failed_negative_seek_keeps_position():
+        db = sqlite3.connect(":memory:")
+        db.execute('CREATE TABLE gzipindexes ( data BLOB )')
+        db.execute('INSERT INTO gzipindexes VALUES (?)', (testData,))
+
+        file = SQLiteBlobFile(db, "SELECT {}data{} FROM gzipindexes WHERE ROWID == 1")
+        assert file.seek(1) == 1
+        with pytest.raises(ValueError, match='before the start'):
+            file.seek(-5, io.SEEK_CUR)
+        assert file.tell() == 1
+        assert file.read(5) == testData[1:6]
+        file.close()
 
     @staticmethod
     def test_two_blobs():

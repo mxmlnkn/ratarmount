@@ -15,7 +15,7 @@ try:
 except ImportError:
     indexed_zstd = None  # type: ignore
 
-from .utils import LRUCache, Prefetcher, overrides
+from .utils import LRUCache, Prefetcher, compute_seek_offset, overrides
 
 _parallelXzReaderFile = None
 _parallelZstdReaderFile = None
@@ -140,16 +140,12 @@ class BlockParallelReader(io.BufferedIOBase):
 
     @overrides(io.BufferedIOBase)
     def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
-        if whence == io.SEEK_CUR:
-            self._offset += offset
-        elif whence == io.SEEK_END:
-            self._offset = (self.blockBoundaries[-1] if self.blockBoundaries else 0) + offset
-        elif whence == io.SEEK_SET:
-            self._offset = offset
-
-        if self._offset < 0:
-            raise ValueError("Trying to seek before the start of the file!")
-
+        self._offset = compute_seek_offset(
+            offset,
+            whence,
+            self._offset,
+            self.blockBoundaries[-1] if self.blockBoundaries else 0,
+        )
         return self._offset
 
     @overrides(io.BufferedIOBase)

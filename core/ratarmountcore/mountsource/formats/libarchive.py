@@ -17,7 +17,7 @@ from ratarmountcore.formats import FILE_FORMATS
 from ratarmountcore.mountsource import FileInfo, MountSource
 from ratarmountcore.mountsource.SQLiteIndexMountSource import SQLiteIndexMountSource
 from ratarmountcore.SQLiteIndex import SQLiteIndex
-from ratarmountcore.utils import InvalidIndexError, overrides
+from ratarmountcore.utils import InvalidIndexError, compute_seek_offset, overrides
 
 try:
     # Use the FFI directly because the higher-level interface does not work sufficiently for our use case.
@@ -493,23 +493,20 @@ class LibarchiveFile(io.RawIOBase):
             raise RuntimeError("Closed file cannot be seeked!")
 
         here = self.tell()
-        if whence == io.SEEK_CUR:
-            offset += here
-        elif whence == io.SEEK_END:
-            offset += self.fileSize
+        newOffset = compute_seek_offset(offset, whence, here, self.fileSize, clampToRange=True)
 
-        if offset >= here:
-            self._skip(offset - here)
+        if newOffset >= here:
+            self._skip(newOffset - here)
             return self.tell()
 
         bufferedSize = 0
         if self._buffer:
             bufferedSize = len(self._buffer)
-        if offset >= self._bufferOffset and offset < self._bufferOffset + bufferedSize:
-            self._bufferIO.seek(offset - self._bufferOffset)
+        if newOffset >= self._bufferOffset and newOffset < self._bufferOffset + bufferedSize:
+            self._bufferIO.seek(newOffset - self._bufferOffset)
         else:
             self._open()
-            self._skip(max(0, offset))
+            self._skip(max(0, newOffset))
         return self.tell()
 
     @overrides(io.RawIOBase)

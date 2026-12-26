@@ -107,6 +107,28 @@ def test_block_parallel_reader_empty_block_boundaries():
         reader.close()
 
 
+def test_failed_negative_seek_keeps_position():
+    reader = BlockParallelReader('dummy', io.BytesIO(), [0, 10], parallelization=2)
+    try:
+        assert reader.seek(5) == 5
+        with pytest.raises(ValueError, match='before the start'):
+            reader.seek(-10, io.SEEK_CUR)
+        assert reader.tell() == 5
+    finally:
+        reader.close()
+
+
+def test_invalid_whence_is_rejected():
+    reader = BlockParallelReader('dummy', io.BytesIO(), [0, 10], parallelization=2)
+    try:
+        assert reader.seek(5) == 5
+        with pytest.raises(ValueError, match='Invalid whence'):
+            reader.seek(0, 42)
+        assert reader.tell() == 5
+    finally:
+        reader.close()
+
+
 def test_parallel_xz_reader_close_is_idempotent(tmp_path):
     data = os.urandom(1000)
     path = tmp_path / 'multi-stream.xz'

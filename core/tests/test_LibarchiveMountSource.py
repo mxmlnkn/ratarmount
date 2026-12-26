@@ -219,6 +219,10 @@ class TestLibarchiveMountSource:
                 assert file.read() == b''
                 assert file.seek(0) == 0
                 assert file.read(1) == b''
+                assert file.seek(10) == 0
+                with pytest.raises(ValueError, match='Invalid whence'):
+                    file.seek(0, 42)
+                assert file.tell() == 0
 
     @staticmethod
     def test_hardlink_is_not_exposed_as_symlink(tmp_path):

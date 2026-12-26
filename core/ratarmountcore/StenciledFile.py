@@ -4,7 +4,7 @@ import io
 from collections.abc import Sequence
 from typing import IO, Callable, Optional
 
-from .utils import FixedRawIOBase, overrides
+from .utils import FixedRawIOBase, compute_seek_offset, overrides
 
 
 class RawStenciledFile(FixedRawIOBase):
@@ -159,20 +159,7 @@ class RawStenciledFile(FixedRawIOBase):
 
     @overrides(io.RawIOBase)
     def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
-        if whence == io.SEEK_CUR:
-            self.offset += offset
-        elif whence == io.SEEK_END:
-            self.offset = self.cumsizes[-1] + offset
-        elif whence == io.SEEK_SET:
-            self.offset = offset
-        else:
-            raise ValueError(f"Invalid whence: {whence}")
-
-        if self.offset < 0:
-            raise ValueError("Trying to seek before the start of the file!")
-        if self.offset >= self.cumsizes[-1]:
-            return self.offset
-
+        self.offset = compute_seek_offset(offset, whence, self.offset, self.cumsizes[-1])
         return self.offset
 
     @overrides(io.RawIOBase)
@@ -310,20 +297,7 @@ class RawJoinedFileFromFactory(io.RawIOBase):
     @overrides(io.RawIOBase)
     def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
         """Generic implementation that simply updates self.offset nothing else."""
-        if whence == io.SEEK_CUR:
-            self.offset += offset
-        elif whence == io.SEEK_END:
-            self.offset = self.cumsizes[-1] + offset
-        elif whence == io.SEEK_SET:
-            self.offset = offset
-        else:
-            raise ValueError(f"Invalid whence: {whence}")
-
-        # Same behavior for seeking before the file begin and after the file end as io.BytesIO.
-        self.offset = max(self.offset, 0)
-        if self.offset >= self.cumsizes[-1]:
-            return self.offset
-
+        self.offset = compute_seek_offset(offset, whence, self.offset, self.cumsizes[-1])
         return self.offset
 
     @overrides(io.RawIOBase)
@@ -410,20 +384,7 @@ class LambdaReaderFile(io.RawIOBase):
 
     @overrides(io.RawIOBase)
     def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
-        if whence == io.SEEK_CUR:
-            self.offset += offset
-        elif whence == io.SEEK_END:
-            self.offset = self.size + offset
-        elif whence == io.SEEK_SET:
-            self.offset = offset
-        else:
-            raise ValueError(f"Invalid whence: {whence}")
-
-        if self.offset < 0:
-            raise ValueError("Trying to seek before the start of the file!")
-        if self.offset >= self.size:
-            return self.offset
-
+        self.offset = compute_seek_offset(offset, whence, self.offset, self.size)
         return self.offset
 
     @overrides(io.RawIOBase)

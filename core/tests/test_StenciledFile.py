@@ -380,6 +380,32 @@ class TestZeroFile:
         assert file.closed
 
 
+def test_failed_negative_seek_keeps_position():
+    rawFile = RawStenciledFile([(io.BytesIO(b"abc"), 0, 3)])
+    assert rawFile.seek(1) == 1
+    with pytest.raises(ValueError, match='before the start'):
+        rawFile.seek(-5, io.SEEK_CUR)
+    assert rawFile.tell() == 1
+    assert rawFile.read() == b"bc"
+    rawFile.close()
+
+    zeroFile = ZeroFile(3)
+    assert zeroFile.seek(1) == 1
+    with pytest.raises(ValueError, match='before the start'):
+        zeroFile.seek(-5, io.SEEK_CUR)
+    assert zeroFile.tell() == 1
+    assert zeroFile.read(2) == b"\x00\x00"
+    zeroFile.close()
+
+    factoryFile = RawJoinedFileFromFactory([lambda: io.BytesIO(b"123")])
+    assert factoryFile.seek(1) == 1
+    with pytest.raises(ValueError, match='before the start'):
+        factoryFile.seek(-5, io.SEEK_CUR)
+    assert factoryFile.tell() == 1
+    assert factoryFile.read() == b"23"
+    factoryFile.close()
+
+
 def test_raw_read_negative_size_and_closed_file():
     file = RawStenciledFile([(tmpFile, 0, 3)])
     assert file.read(-2) == b"123"
